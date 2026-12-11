@@ -1,0 +1,4 @@
+All models here are CC0 1.0 (public domain), see CC0-1.0.txt.
+worker.glb (animated man): Quaternius, https://quaternius.com
+trees, bushes, rocks, flower, log, stump: Kenney Nature Kit, https://kenney.nl/assets/nature-kit
+Copies taken from the npm package @netforge/asset-library-files 0.2.0.

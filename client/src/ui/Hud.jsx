@@ -1,0 +1,267 @@
+import { useEffect, useRef, useState } from 'react';
+import { MIN_PLAYERS, MAX_PLAYERS, POINTS, POLICE_SECONDS } from '../../../shared/rules.js';
+import { send, leave, findMatch, useGame } from '../store.js';
+import { ROLE, num } from '../text.js';
+import Tools from './Tools.jsx';
+
+function Timer({ room }) {
+  const deadline = useGame((s) => s.deadline);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((x) => x + 1), 200);
+    return () => clearInterval(id);
+  }, []);
+  if (!deadline) return null;
+  const left = Math.max(0, (deadline - Date.now()) / 1000);
+  const total = room.phase === 'pick' ? 15 : room.phase === 'guess' ? room.policeSeconds : 10;
+  const s = Math.ceil(left);
+  return (
+    <div className={`timer ${s <= 5 ? 'low' : ''}`} style={{ '--p': `${Math.min(100, (left / total) * 100)}%` }}>
+      <span>{num(s)}</span>
+    </div>
+  );
+}
+
+const TITLE = {
+  pick: () => 'চিট তোলার পালা',
+  reveal: (room) => `${ROLE[room.revealStep]} পরিচয় দিচ্ছে`,
+  guess: () => 'পুলিশ চোর খুঁজছে',
+};
+
+export function TopBar({ room }) {
+  const [asking, setAsking] = useState(false);
+  // leaving a public match gives the seat away, so ask until the match is over
+  const mustAsk = room.isPublic ? room.phase !== 'final' : ['pick', 'reveal', 'guess'].includes(room.phase);
+  return (
+    <>
+      <header className="top">
+        <div className="badges">
+          {!room.isPublic && <span className="pill">রুম <b>{room.code}</b></span>}
+          {room.round > 0 && <span className="pill">রাউন্ড {num(room.round)}{room.maxRounds && `/${num(room.maxRounds)}`}</span>}
+        </div>
+        {!(room.isPublic && room.phase === 'result') && <Timer room={room} />}
+        <Tools>
+          <button className="round" aria-label="বের হন" onClick={() => (mustAsk ? setAsking(true) : leave())}>✕</button>
+        </Tools>
+      </header>
+      {TITLE[room.phase] && <div className="banner" key={`${room.phase}-${room.revealStep}`}>{TITLE[room.phase](room)}</div>}
+      {asking && (
+        <div className="modal">
+          <div className="board">
+            <h2>খেলা ছেড়ে যাবেন?</h2>
+            <p>{room.isPublic ? 'বের হলে আপনার জায়গায় অন্য কেউ খেলবে।' : 'বের হলে এই রাউন্ড বাতিল হবে।'}</p>
+            <div className="row">
+              <button className="btn red" onClick={leave}>বের হন</button>
+              <button className="btn" onClick={() => setAsking(false)}>থাকুন</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function MyChit({ role, round }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [round]);
+  if (!role) return null;
+  return (
+    <button className={`chit ${open ? 'open' : ''}`} onClick={() => setOpen(!open)}>
+      {open
+        ? <><b>{ROLE[role]}</b><span>{num(POINTS[role])} পয়েন্ট</span></>
+        : <><b>আমার চিট</b><span>চাপ দিয়ে খুলুন</span></>}
+    </button>
+  );
+}
+
+function Lobby({ room, isHost }) {
+  const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState(false);
+  const link = `${location.origin}${location.pathname}?room=${room.code}`;
+  const waiting = room.players.some((p) => !p.connected);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(link); setCopied(true); } catch { setManual(true); }
+  };
+  return (
+    <div className="board compact">
+      {room.notice && <p className="error">{room.notice.name} চলে যাওয়ায় রাউন্ড বাতিল হয়েছে</p>}
+      <h2>{num(room.players.length)}/{num(MAX_PLAYERS)} জন বসেছে</h2>
+      <div className="slots">
+        {room.players.map((p) => <span key={p.id} className={p.connected ? '' : 'away'}>{p.id === room.hostId && '★ '}{p.name}</span>)}
+      </div>
+      <button className="btn blue" onClick={copy}>{copied ? 'লিংক কপি হয়েছে ✓' : 'বন্ধুদের লিংক পাঠান'}</button>
+      {manual && <input readOnly value={link} onFocus={(e) => e.target.select()} aria-label="লিংক" />}
+      <div className="row">
+        <span>পুলিশের সময়</span>
+        {POLICE_SECONDS.map((s) => (
+          <button key={s} className={room.policeSeconds === s ? 'chip on' : 'chip'} disabled={!isHost}
+            onClick={() => send('settings:update', { policeSeconds: s })}>{num(s)} সেকেন্ড</button>
+        ))}
+      </div>
+      {isHost ? (
+        <div className="row">
+          <button className="btn green grow" disabled={room.players.length < MIN_PLAYERS || waiting} onClick={() => send('game:start')}>
+            {room.players.length < MIN_PLAYERS ? `আরও ${num(MIN_PLAYERS - room.players.length)} জন লাগবে` : 'খেলা শুরু'}
+          </button>
+          {room.round > 0 && <button className="btn red" onClick={() => send('game:end')}>খেলা শেষ</button>}
+        </div>
+      ) : <p>হোস্ট শুরু করবে</p>}
+    </div>
+  );
+}
+
+function Pick({ room, me }) {
+  if (me.picked) return <p className="hint">বাকিরা চিট তুলছে…</p>;
+  return (
+    <>
+      <p className="hint">উঠানের একটা চিটে চাপ দিন</p>
+      <div className="row">
+        {room.chits.map((c, i) => (
+          <button key={i} className="chip paper" data-chit={i} disabled={!!c.takenBy} onClick={() => send('chit:pick', { chit: i })}>{num(i + 1)}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Reveal({ room }) {
+  const { you, revealStep } = room;
+  return you.role === revealStep && !you.revealed
+    ? <button className="btn big pulse" onClick={() => send('role:reveal')}>আমি {ROLE[revealStep]}, দেখাই</button>
+    : <p className="hint">অপেক্ষা করুন…</p>;
+}
+
+function Guess({ room }) {
+  const suspects = room.players.filter((p) => !p.role);
+  if (room.you.role !== 'police') return <p className="hint">চোর কে: {suspects.map((p) => p.name).join(' নাকি ')}?</p>;
+  return (
+    <>
+      <p className="hint">চোর কে? আলোয় থাকা একজনকে ধরুন</p>
+      <div className="row">
+        {suspects.map((p) => <button key={p.id} className="btn red big" data-suspect={p.id} onClick={() => send('police:guess', { targetId: p.id })}>{p.name}</button>)}
+      </div>
+    </>
+  );
+}
+
+function Scores({ players, points }) {
+  const rows = [...players].sort((a, b) => b.total - a.total);
+  return (
+    <div className="scroll">
+      <table>
+        <thead><tr><th>নাম</th>{points && <><th>রোল</th><th>এই রাউন্ড</th></>}<th>মোট</th></tr></thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.id}>
+              <td>{points ? '' : `${num(1 + rows.filter((x) => x.total > p.total).length)}. `}{p.name}</td>
+              {points && <><td>{ROLE[p.role]}</td><td>{num(points[p.id] ?? 0)}</td></>}
+              <td><b>{num(p.total)}</b></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// Verdict first, so the arrest or the escape can be watched; the score board follows.
+function NextRound({ last }) {
+  const deadline = useGame((s) => s.deadline);
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, []);
+  const s = num(Math.max(0, Math.ceil((deadline - now) / 1000)));
+  return <span className="hint">{last ? `চূড়ান্ত ফল ${s} সেকেন্ডে` : `পরের রাউন্ড ${s} সেকেন্ডে`}</span>;
+}
+
+function Result({ room, isHost }) {
+  const { result, players } = room;
+  const [board, setBoard] = useState(false);
+  const timer = useRef();
+  useEffect(() => {
+    timer.current = setTimeout(() => setBoard(true), 6500);
+    return () => clearTimeout(timer.current);
+  }, []);
+  const waiting = players.some((p) => !p.connected);
+  const verdict = result.correct ? 'চোর ধরা পড়েছে!' : result.timedOut ? 'সময় শেষ, চোর পালিয়েছে!' : 'ভুল! চোর পালিয়েছে!';
+  return (
+    <>
+      <div className={`verdict ${result.correct ? 'good' : 'bad'}`}>{verdict}</div>
+      {board && (
+        <div className="modal clear">
+          <div className="board">
+            <h2>রাউন্ড {num(room.round)} এর ফল</h2>
+            <Scores players={players} points={result.points} />
+          </div>
+        </div>
+      )}
+      <div className="row">
+        <button className="btn blue" onClick={() => { clearTimeout(timer.current); setBoard(!board); }}>{board ? 'উঠান দেখুন' : 'স্কোর'}</button>
+        {room.isPublic && <NextRound last={room.round >= room.maxRounds} />}
+        {isHost && (
+          <>
+            <button className="btn green" disabled={players.length < MIN_PLAYERS || waiting} onClick={() => send('game:start')}>পরের রাউন্ড</button>
+            <button className="btn red" onClick={() => send('game:end')}>খেলা শেষ</button>
+          </>
+        )}
+      </div>
+      {!isHost && !room.isPublic && <p className="hint">হোস্ট পরের রাউন্ড শুরু করবে</p>}
+      {players.length < MIN_PLAYERS && <p className="hint">পরের রাউন্ডের জন্য আরও {num(MIN_PLAYERS - players.length)} জন লাগবে</p>}
+    </>
+  );
+}
+
+function Final({ room, me, isHost }) {
+  const again = () => {
+    leave();
+    findMatch(me.name);
+  };
+  const best = Math.max(...room.players.map((p) => p.total));
+  return (
+    <div className="modal">
+      <div className="board">
+        <div className="trophy">🏆</div>
+        <h2>{room.players.filter((p) => p.total === best).map((p) => p.name).join(', ')} জিতেছে!</h2>
+        <Scores players={room.players} />
+        <div className="row">
+          {isHost && <button className="btn green" onClick={() => send('game:again')}>আবার খেলুন</button>}
+          {room.isPublic && <button className="btn green" onClick={again}>আবার খেলুন</button>}
+          <button className="btn red" onClick={leave}>{room.isPublic ? 'প্রধান পাতা' : 'বের হয়ে যান'}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// The action area at the bottom. It reports its size so the camera can keep the circle visible.
+export function Dock({ room, onInsets }) {
+  const error = useGame((s) => s.error);
+  const connected = useGame((s) => s.connected);
+  const ref = useRef();
+  const me = room.players.find((p) => p.id === room.you.id);
+  const isHost = room.hostId === room.you.id;
+  const View = { lobby: Lobby, pick: Pick, reveal: Reveal, guess: Guess, result: Result, final: Final }[room.phase];
+
+  useEffect(() => {
+    const el = ref.current;
+    const measure = () => {
+      const r = el.getBoundingClientRect();
+      const side = r.width < innerWidth * 0.6 && r.height > innerHeight * 0.5;
+      onInsets(side ? { right: innerWidth - r.left, bottom: 0 } : { right: 0, bottom: Math.min(innerHeight - r.top, innerHeight * 0.5) });
+    };
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    window.addEventListener('resize', measure);
+    return () => { watch.disconnect(); window.removeEventListener('resize', measure); };
+  }, [onInsets]);
+
+  return (
+    <section ref={ref} className="dock" data-phase={room.phase}>
+      {!connected && <p className="error">নেট নেই, আবার যোগ দেওয়ার চেষ্টা চলছে…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <View key={room.round} room={room} me={me} isHost={isHost} />
+    </section>
+  );
+}
