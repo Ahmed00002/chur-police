@@ -59,6 +59,14 @@ test('five sockets play a round; roles stay private; reload keeps seat', async (
   }
   const police = find('police')[0];
   assert.equal(police.state.phase, 'guess');
+  // a shout reaches everyone in the room, and says nothing about roles
+  const heard = [];
+  for (const p of players) p.socket.once('room:shout', (e) => heard.push(e));
+  const chur = find('chur')[0];
+  assert.ok((await chur.send('shout', { kind: 'notme' })).ok);
+  await sleep(100);
+  assert.equal(heard.length, 5);
+  assert.deepEqual(Object.keys(heard[0]).sort(), ['id', 'kind', 'targetId']);
   assert.ok((await police.send('police:guess', { targetId: find('chur')[0].state.you.id })).ok);
   await sleep(100);
   for (const p of players) {

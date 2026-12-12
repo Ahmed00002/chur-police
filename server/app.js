@@ -38,6 +38,9 @@ export function createApp({ timings: custom } = {}) {
       isPublic,
       onChange: () => broadcast(room),
       onEmpty: () => rooms.delete(code),
+      onEvent: (event, data) => {
+        for (const socket of io.sockets.sockets.values()) if (socket.data.code === code) socket.emit(`room:${event}`, data);
+      },
     });
     rooms.set(code, room);
     return room;
@@ -141,6 +144,10 @@ export function createApp({ timings: custom } = {}) {
     on('chit:pick', inRoom((r, id, d) => r.pick(id, d.chit)));
     on('role:reveal', inRoom((r, id) => r.reveal(id)));
     on('police:guess', inRoom((r, id, d) => r.guess(id, d.targetId)));
+    on('shout', inRoom((r, id, d) => r.shout(id, d.kind, d.targetId)));
+    on('goenda:hunch', inRoom((r, id, d) => r.hunch(id, d.targetId)));
+    on('police:ask', inRoom((r, id, d) => r.ask(id, d.targetId)));
+    on('jera:reply', inRoom((r, id, d) => r.reply(id, d.choice)));
     on('game:end', inRoom((r, id) => r.endGame(id)));
     on('game:again', inRoom((r, id) => r.again(id)));
 

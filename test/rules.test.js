@@ -268,3 +268,83 @@ test('after the beating the thief leaves it to Allah; only the police beg pardon
   const last = caught.sounds.find((s) => s.clip === 'n-caughtEnd');
   assert.ok(last.t >= bichar.t + bichar.len);
 });
+
+// a room in the police's turn, everyone's role known to the test
+function toGuess(timings = T) {
+  const room = makeRoom(6, timings);
+  room.start(room.hostId);
+  room.players.forEach((p, i) => room.pick(p.id, i));
+  for (const role of ['daroga', 'citizen', 'police']) for (const p of room.byRole(role)) room.reveal(p.id);
+  assert.equal(room.phase, 'guess');
+  return room;
+}
+
+test('shouts: anyone in a round, known kinds only, a cooldown, and they go to the room as an event', () => {
+  const events = [];
+  const room = makeRoom(5, T);
+  room.onEvent = (e, d) => events.push([e, d]);
+  const [a, b] = room.players;
+  assert.equal(room.shout(a.id, 'notme').error, 'WRONG_PHASE');
+  room.start(room.hostId);
+  assert.ok(room.shout(a.id, 'notme').ok);
+  assert.equal(room.shout(a.id, 'laugh').error, 'SLOW_DOWN');
+  assert.equal(room.shout(b.id, 'swear').error, 'BAD_VALUE');
+  assert.equal(room.shout(b.id, 'point', b.id).error, 'BAD_VALUE');
+  assert.ok(room.shout(b.id, 'point', a.id).ok);
+  assert.deepEqual(events, [['shout', { id: a.id, kind: 'notme', targetId: null }], ['shout', { id: b.id, kind: 'point', targetId: a.id }]]);
+  // a shout says nothing about roles
+  assert.ok(!JSON.stringify(events).includes('role'));
+  room.dispose();
+});
+
+test('goenda: daroga and citizens name a suspect once, in secret; a right hunch earns a star', () => {
+  const room = toGuess();
+  const chur = by(room, 'chur');
+  const dakait = by(room, 'dakait');
+  const [c1, c2] = room.byRole('citizen');
+  assert.equal(room.hunch(by(room, 'police').id, chur.id).error, 'NOT_YOUR_TURN');
+  assert.equal(room.hunch(chur.id, dakait.id).error, 'NOT_YOUR_TURN');
+  assert.equal(room.hunch(c1.id, by(room, 'daroga').id).error, 'BAD_VALUE');
+  assert.ok(room.hunch(c1.id, chur.id).ok);
+  assert.equal(room.hunch(c1.id, dakait.id).error, 'ALREADY_PICKED');
+  assert.ok(room.hunch(c2.id, dakait.id).ok);
+  // only the one who made it can see a hunch before the result
+  assert.equal(room.view(c1.id).you.hunch, chur.id);
+  assert.ok(!JSON.stringify(room.view(by(room, 'police').id)).includes(`"hunch":"`));
+  room.guess(by(room, 'police').id, dakait.id);
+  assert.equal(c1.stars, 1);
+  assert.equal(c2.stars, 0);
+  assert.equal(room.result.hunches[c1.id], chur.id);
+  // stars do not touch the points
+  assert.equal(c1.total, 1000);
+  room.dispose();
+});
+
+test('jera: the police question each suspect once, the clock stops, and nobody is caught mid-question', async () => {
+  const room = toGuess({ ...T, secondMs: 1000, jeraAnswerMs: 60, jeraShowMs: 40 });
+  const police = by(room, 'police');
+  const chur = by(room, 'chur');
+  const before = room.deadline;
+  assert.equal(room.ask(chur.id, police.id).error, 'NOT_YOUR_TURN');
+  assert.equal(room.ask(police.id, by(room, 'daroga').id).error, 'BAD_VALUE');
+  assert.ok(room.ask(police.id, chur.id).ok);
+  assert.ok(room.deadline >= before + 90);
+  assert.equal(room.view(police.id).jera.targetId, chur.id);
+  assert.equal(room.guess(police.id, chur.id).error, 'WAIT');
+  assert.equal(room.reply(by(room, 'dakait').id, 0).error, 'NOT_YOUR_TURN');
+  assert.equal(room.reply(chur.id, 7).error, 'BAD_VALUE');
+  assert.ok(room.reply(chur.id, 2).ok);
+  assert.equal(room.view(police.id).jera.answer, 2);
+  // everyone hears the answer first
+  assert.equal(room.guess(police.id, chur.id).error, 'WAIT');
+  await sleep(60);
+  assert.equal(room.jera, null);
+  assert.equal(room.ask(police.id, chur.id).error, 'ALREADY_ASKED');
+  // no answer in time: one is given anyway
+  assert.ok(room.ask(police.id, by(room, 'dakait').id).ok);
+  await sleep(80);
+  assert.ok(Number.isInteger(room.jera?.answer ?? 0));
+  await sleep(60);
+  assert.ok(room.guess(police.id, chur.id).ok);
+  room.dispose();
+});

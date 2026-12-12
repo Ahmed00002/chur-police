@@ -4,7 +4,7 @@ import { io as connect } from 'socket.io-client';
 import { createApp } from '../server/app.js';
 import { Room } from '../server/room.js';
 
-const T = { pickMs: 300, revealMs: 300, graceMs: 60, publicGraceMs: 60, secondMs: 20, resultMs: 20, fillMs: 80, botMinMs: 2, botMaxMs: 10, pickGapMs: 5, revealGapMs: { daroga: 5, citizen: 5, police: 5 }, revealIntroMs: { daroga: 5, police: 5 }, pickIntroMs: { first: 5, other: 5 }, guessIntroMs: 5 };
+const T = { pickMs: 300, revealMs: 300, graceMs: 60, publicGraceMs: 60, secondMs: 20, resultMs: 20, fillMs: 80, botMinMs: 2, botMaxMs: 10, pickGapMs: 5, revealGapMs: { daroga: 5, citizen: 5, police: 5 }, revealIntroMs: { daroga: 5, police: 5 }, pickIntroMs: { first: 5, other: 5 }, guessIntroMs: 5, jeraAnswerMs: 30, jeraShowMs: 10 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (check, ms = 8000) => {
   const end = Date.now() + ms;

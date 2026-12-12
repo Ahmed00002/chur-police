@@ -53,6 +53,7 @@ export const BUBBLE = {
   whisper: 'ফিসফিস… 🤫',
   oooh: 'ওওওহ! 😮',
   lastPlace: 'পরের বার দেখে নেবো! 😂',
+  goenda: 'আমি আগেই জানতাম! 🕵️⭐',
 };
 
 export const LOADING_TIP = 'মা ডাকলেই ভাত খেতে যেতে হবে, তাই চোর-পুলিশ ফাস্টে খেলি!';

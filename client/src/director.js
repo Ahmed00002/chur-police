@@ -3,8 +3,9 @@
 // random event of each round. It only reads what this player is allowed to see.
 import { useEffect, useRef } from 'react';
 import { MIN_PLAYERS } from '../../shared/rules.js';
-import { showTime, useGame } from './store.js';
-import { bubble, eventFor, gesture, holdShot, happen, resetStory, say, useStory } from './story.js';
+import { showTime, socket, useGame } from './store.js';
+import { bubble, eventFor, gesture, holdShot, happen, resetStory, say, useStory, voiceLeftMs } from './story.js';
+import { JERA, REACTIONS } from '../../shared/fun.js';
 import { BUBBLE, SAY } from './text.js';
 import { voiceWait } from '../../shared/voices.js';
 import { playClip, sfx } from './sound.js';
@@ -42,7 +43,30 @@ function runEvent(type, room) {
   }
 }
 
+// Someone shouted: their character acts it out, a bubble, and a small sound
+// (only the bubble while Montu Bhai is talking, so he is never drowned out).
+function onShout({ id, kind, targetId }) {
+  const room = useGame.getState().room;
+  const look = REACTIONS[kind];
+  if (!room || !look) return;
+  const named = room.players.find((p) => p.id === targetId);
+  const text = typeof look.text === 'function' ? look.text(named?.name ?? '') : look.text;
+  bubble(id, text, 1800);
+  gesture(id, { arms: look.arms, at: targetId, bounce: look.bounce }, 1500);
+  if (voiceLeftMs() > 0) return;
+  if (kind === 'notme') playClip('bolen-ki', { gain: 0.45 });
+  if (kind === 'point') playClip('vine-boom', { len: 0.5, gain: 0.3 });
+  if (kind === 'laugh') playClip('cat-laugh', { from: 0.3, len: 1.5, gain: 0.35 });
+  if (kind === 'whisper') sfx.whisper();
+  if (kind === 'whistle') sfx.whistle();
+}
+
 export function useDirector(room, queue) {
+  useEffect(() => {
+    socket.on('room:shout', onShout);
+    return () => socket.off('room:shout', onShout);
+  }, []);
+
   const prevRoom = useRef(null);
   const prevQueue = useRef(null);
   const arrived = useRef(0);
@@ -151,6 +175,21 @@ export function useDirector(room, queue) {
       }
     }
 
+    // jera: the police's question, then the suspect's answer, the camera on the suspect
+    const jera = room.jera;
+    const was = before && !fresh ? before.jera : null;
+    if (jera && (!was || was.targetId !== jera.targetId)) {
+      const q = JERA[jera.q];
+      bubble(jera.policeId, `🔦 ${q.q}`, 7000);
+      sfx.dhum();
+      holdShot('intro', jera.targetId, jera.msLeft + 3000);
+    }
+    if (jera && jera.answer !== null && was?.answer == null) {
+      bubble(jera.policeId, `🔦 ${JERA[jera.q].q}`, 300);
+      bubble(jera.targetId, JERA[jera.q].a[jera.answer], 3000);
+      playClip('huh', { gain: 0.6 });
+    }
+
     if (fresh || before.round !== room.round) return;
 
     // chits being picked up
@@ -204,13 +243,6 @@ export function useDirector(room, queue) {
         f.guessHurry = true;
         say(SAY.guessHurry, { now: true, voice: 'guessHurry', then: () => playClip('eh-eh', { from: 0.25, len: 2.6, gain: 0.7 }) });
       }
-      // the others whisper among themselves
-      if (!f.nextWhisper || Date.now() > f.nextWhisper) {
-        f.nextWhisper = Date.now() + 2200 + Math.random() * 1600;
-        const talkers = r.players.filter((p) => p.role === 'citizen' || p.role === 'daroga');
-        const who = talkers[Math.floor(Math.random() * talkers.length)];
-        if (who && f.beat) { bubble(who.id, BUBBLE.whisper, 1300); sfx.whisper(); }
-      }
     }, 100);
     return () => clearInterval(id);
   }, []);
@@ -231,6 +263,10 @@ function afterShow(room, later) {
     const zero = now.players.find((p) => points[p.id] === 0);
     const low = Math.min(...now.players.map((p) => p.total));
     const last = now.players.find((p) => p.total === low);
+    // the goenda who named the thief boast
+    for (const [id, hunch] of Object.entries(now.result.hunches ?? {})) {
+      if (hunch === now.result.thief) bubble(id, BUBBLE.goenda, 3200);
+    }
     // after the score line, the last one swears revenge to "pakhi ami bhalo nai"
     const revenge = () => {
       if (!last) return;

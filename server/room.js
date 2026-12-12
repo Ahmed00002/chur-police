@@ -4,6 +4,7 @@ import { botName } from './bots.js';
 import { dealRoles, pointsFor } from './game.js';
 import { voiceWait } from '../shared/voices.js';
 import { resultMs } from '../shared/scene.js';
+import { JERA, REACTION_KINDS, REACT_COOLDOWN_MS } from '../shared/fun.js';
 
 export const TIMINGS = {
   pickMs: 15000, revealMs: 10000, graceMs: 60000, secondMs: 1000,
@@ -20,6 +21,8 @@ export const TIMINGS = {
   // a breath between the last chit picked and the first one standing up
   // (long enough for "taratari!" to finish if the last chit is picked while it is said)
   pickGapMs: Math.max(1800, voiceWait('pickHurry')),
+  // jera: how long a suspect has to answer, and how long everyone then hears the answer
+  jeraAnswerMs: 7000, jeraShowMs: 3000,
   // public matches; resultMs null = as long as the scene, the score line and a countdown
   fillMs: 15000, resultMs: null, publicGraceMs: 20000, botMinMs: 1500, botMaxMs: 6000,
 };
@@ -33,13 +36,15 @@ export function cleanName(raw) {
 }
 
 export class Room {
-  constructor(code, { timings = TIMINGS, onChange = () => {}, onEmpty = () => {}, isPublic = false } = {}) {
+  constructor(code, { timings = TIMINGS, onChange = () => {}, onEmpty = () => {}, onEvent = () => {}, isPublic = false } = {}) {
     this.code = code;
     this.isPublic = isPublic;
     this.botTimers = new Set();
     this.timings = timings;
     this.onChange = onChange;
     this.onEmpty = onEmpty;
+    // one-off happenings for everyone in the room (a shout), not part of the state
+    this.onEvent = onEvent;
     this.players = [];
     this.hostId = null;
     this.policeSeconds = isPublic ? PUBLIC_POLICE_SECONDS : 30;
@@ -49,12 +54,16 @@ export class Room {
     this.timer = null;
     this.deadline = null;
     this.lockTimer = null;
+    this.jeraTimer = null;
     this.resetRound();
   }
 
   resetRound() {
     clearTimeout(this.timer);
     clearTimeout(this.lockTimer);
+    clearTimeout(this.jeraTimer);
+    this.jera = null;
+    this.asked = [];
     this.waitUntil = 0;
     this.stepOver = false;
     this.clearBotTimers();
@@ -67,6 +76,8 @@ export class Room {
       p.role = null;
       p.revealed = false;
       p.chit = null;
+      p.hunch = null;
+      p.botShouts = 0;
     }
   }
 
@@ -90,7 +101,7 @@ export class Room {
     for (let n = 2; this.players.some((p) => p.name === name); n++) name = `${base} ${n}`;
     const player = {
       id: randomUUID().slice(0, 8), token: randomUUID(), name,
-      total: 0, connected: true, graceTimer: null, role: null, revealed: false, chit: null,
+      total: 0, stars: 0, connected: true, graceTimer: null, role: null, revealed: false, chit: null, hunch: null, lastShout: 0, botShouts: 0,
     };
     this.players.push(player);
     if (!this.isPublic) this.hostId ??= player.id;
@@ -194,7 +205,7 @@ export class Room {
   again(id) {
     if (id !== this.hostId) return fail('HOST_ONLY');
     if (this.phase !== 'final') return fail('WRONG_PHASE');
-    for (const p of this.players) p.total = 0;
+    for (const p of this.players) { p.total = 0; p.stars = 0; }
     this.round = 0;
     this.phase = 'lobby';
     return OK;
@@ -301,7 +312,8 @@ export class Room {
   guess(id, targetId) {
     const p = this.player(id);
     if (this.phase !== 'guess' || p?.role !== 'police') return fail('NOT_YOUR_TURN');
-    if (this.waiting()) return fail('WAIT');
+    // not while Montu Bhai talks, nor in the middle of a jera
+    if (this.waiting() || this.jera) return fail('WAIT');
     const target = this.player(targetId);
     if (!target || (target.role !== 'chur' && target.role !== 'dakait')) return fail('BAD_VALUE');
     this.finish(target);
@@ -311,6 +323,8 @@ export class Room {
   // target = null means time ran out, which counts as a wrong guess.
   finish(target) {
     clearTimeout(this.timer);
+    clearTimeout(this.jeraTimer);
+    this.jera = null;
     this.deadline = null;
     const correct = target?.role === 'chur';
     const points = {};
@@ -318,7 +332,15 @@ export class Room {
       points[p.id] = pointsFor(p.role, correct);
       p.total += points[p.id];
     }
-    this.result = { correct, timedOut: !target, targetId: target?.id ?? null, points };
+    // the goenda who named the thief get a star (points do not change)
+    const chur = this.byRole('chur')[0];
+    const hunches = {};
+    for (const p of this.players) {
+      if (!p.hunch) continue;
+      hunches[p.id] = p.hunch;
+      if (p.hunch === chur?.id) p.stars += 1;
+    }
+    this.result = { correct, timedOut: !target, targetId: target?.id ?? null, points, hunches, thief: chur?.id ?? null };
     this.phase = 'result';
     // nobody hosts a public match, so it moves on by itself
     if (this.isPublic) {
@@ -328,6 +350,71 @@ export class Room {
         this.phase = 'final';
       });
     }
+  }
+
+  // ---- while waiting: shouts, the goenda's hunch, the police's jera ----
+
+  // Anyone may shout while a round is on: the thief too, to throw the police off.
+  shout(id, kind, targetId) {
+    const p = this.player(id);
+    if (!p || !IN_ROUND.includes(this.phase)) return fail('WRONG_PHASE');
+    if (!REACTION_KINDS.includes(kind)) return fail('BAD_VALUE');
+    let target = null;
+    if (kind === 'point') {
+      target = this.player(targetId);
+      if (!target || target.id === id) return fail('BAD_VALUE');
+    }
+    const now = Date.now();
+    if (now - p.lastShout < REACT_COOLDOWN_MS) return fail('SLOW_DOWN');
+    p.lastShout = now;
+    this.onEvent('shout', { id, kind, targetId: target?.id ?? null });
+    return OK;
+  }
+
+  // The daroga and the citizens secretly name who they think the thief is, once a round.
+  hunch(id, targetId) {
+    const p = this.player(id);
+    if (this.phase !== 'guess' || !p || (p.role !== 'citizen' && p.role !== 'daroga')) return fail('NOT_YOUR_TURN');
+    if (p.hunch) return fail('ALREADY_PICKED');
+    const target = this.player(targetId);
+    if (!target || target.revealed) return fail('BAD_VALUE');
+    p.hunch = target.id;
+    return OK;
+  }
+
+  // The police question a suspect (each one once). The police's time stops meanwhile.
+  ask(id, targetId) {
+    const p = this.player(id);
+    if (this.phase !== 'guess' || p?.role !== 'police') return fail('NOT_YOUR_TURN');
+    if (this.waiting() || this.jera) return fail('WAIT');
+    const target = this.player(targetId);
+    if (!target || target.revealed) return fail('BAD_VALUE');
+    if (this.asked.includes(target.id)) return fail('ALREADY_ASKED');
+    const used = new Set(this.asked.map((x) => x.q));
+    const free = JERA.map((_, i) => i).filter((i) => !used.has(i));
+    const q = free[randomInt(free.length)];
+    this.asked.push(target.id);
+    const { jeraAnswerMs, jeraShowMs, botMinMs } = this.timings;
+    this.jera = { policeId: id, targetId: target.id, q, answer: null, until: Date.now() + jeraAnswerMs };
+    this.setTimer(Math.max(0, this.deadline - Date.now()) + jeraAnswerMs + jeraShowMs, () => this.finish(null));
+    clearTimeout(this.jeraTimer);
+    // no answer in time: the suspect mumbles one anyway
+    this.jeraTimer = setTimeout(() => {
+      if (this.jera && this.jera.answer === null) { this.reply(target.id, randomInt(3)); this.onChange(); }
+    }, jeraAnswerMs);
+    if (target.isBot) this.botLater(botMinMs, Math.min(botMinMs * 2.5, jeraAnswerMs * 0.8), () => this.reply(target.id, randomInt(3)));
+    return OK;
+  }
+
+  reply(id, choice) {
+    if (!this.jera || this.jera.targetId !== id || this.jera.answer !== null) return fail('NOT_YOUR_TURN');
+    if (!Number.isInteger(choice) || choice < 0 || choice > 2) return fail('BAD_VALUE');
+    clearTimeout(this.jeraTimer);
+    this.jera.answer = choice;
+    // everyone hears the answer before anything else happens
+    this.jera.until = Date.now() + this.timings.jeraShowMs;
+    this.hold(this.timings.jeraShowMs, () => { this.jera = null; this.wakeBots(); });
+    return OK;
   }
 
   // ---- bots (public matches only) ----
@@ -382,12 +469,39 @@ export class Room {
       this.botLater(min, max * 0.6, () => this.reveal(p.id));
     } else if (this.phase === 'guess' && p.role === 'police') {
       const limit = this.policeSeconds * secondMs * 0.75;
-      // bots are woken after Montu Bhai's line, then think a little
-      this.botLater(Math.min(min * 2, limit), Math.min(max * 1.5, limit), () => {
-        const suspects = this.players.filter((x) => !x.revealed && x.id !== p.id);
-        return this.guess(p.id, suspects[randomInt(suspects.length || 1)]?.id);
-      });
+      const suspects = this.players.filter((x) => !x.revealed && x.id !== p.id);
+      const unasked = suspects.filter((x) => !this.asked.includes(x.id));
+      // a bot police usually questions someone first, sometimes the other one too
+      if (unasked.length && Math.random() < (this.asked.length ? 0.3 : 0.75)) {
+        this.botLater(min, max * 0.8, () => this.ask(p.id, unasked[randomInt(unasked.length)].id));
+      } else {
+        // bots are woken after Montu Bhai's line, then think a little
+        this.botLater(Math.min(min * 2, limit), Math.min(max * 1.5, limit), () => this.guess(p.id, suspects[randomInt(suspects.length || 1)]?.id));
+      }
+    } else if (this.phase === 'guess') {
+      const suspects = this.players.filter((x) => !x.revealed && x.id !== p.id);
+      if ((p.role === 'citizen' || p.role === 'daroga') && !p.hunch && suspects.length) {
+        this.botLater(min, max * 1.5, () => this.hunch(p.id, suspects[randomInt(suspects.length)].id));
+      }
+      this.botShout(p, suspects);
     }
+  }
+
+  // A bot shouts once or twice a round. A suspect bot knows only that it is a suspect:
+  // it says it is not, or points at the other one, as a person in its seat might.
+  botShout(p, suspects) {
+    if (p.botShouts >= 2) return;
+    p.botShouts += 1;
+    const { botMinMs: min, botMaxMs: max } = this.timings;
+    const others = suspects.filter((x) => x.id !== p.id);
+    const mine = !p.revealed
+      ? ['notme', 'notme', 'point', 'whistle']
+      : ['laugh', 'whisper', 'point', 'whistle', 'laugh'];
+    this.botLater(min, max * 2, () => {
+      const kind = mine[randomInt(mine.length)];
+      if (kind === 'point') return others.length ? this.shout(p.id, 'point', others[randomInt(others.length)].id) : this.shout(p.id, 'notme');
+      return this.shout(p.id, kind);
+    });
   }
 
   // What one player is allowed to know. Hidden roles must never leave here.
@@ -416,8 +530,13 @@ export class Room {
         connected: p.connected,
         picked: p.chit !== null,
         role: open || p.revealed ? p.role : null,
+        stars: p.stars,
       })),
-      you: me ? { id: me.id, role: me.role, revealed: me.revealed } : null,
+      // the interrogation going on, if any; the question and answer are for everyone to hear
+      jera: this.jera ? { policeId: this.jera.policeId, targetId: this.jera.targetId, q: this.jera.q, answer: this.jera.answer, msLeft: Math.max(0, this.jera.until - Date.now()) } : null,
+      asked: this.asked,
+      // a hunch is secret until the result (it is in result.hunches then)
+      you: me ? { id: me.id, role: me.role, revealed: me.revealed, hunch: me.hunch } : null,
     };
   }
 }

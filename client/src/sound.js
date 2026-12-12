@@ -10,7 +10,7 @@ const CLIPS = [
   // (raja-gujjar has Hindi swearing and is not used; cringe-sus and hihu are not used either)
   'griberaa', 'eh-eh', 'fahhh', 'rag-korla',
   // from myinstants.com (Bangladesh page)
-  'bicharDilam',
+  'bicharDilam', 'cat-laugh',
   'role-reveal', 'vine-boom', 'alert', 'huh', 'pakhi', 'wow', 'assalamualaikum', 'kemon-aso', 'bolen-ki', 'murgi-scream',
 ];
 // Montu Bhai's recorded lines (free Microsoft Edge neural voice bn-BD-Pradeep; n-ma is bn-BD-Nabanita)

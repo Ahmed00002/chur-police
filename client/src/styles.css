@@ -190,3 +190,18 @@ th:first-child, td:first-child { text-align: left; }
   .gathering { gap: 4px; padding: 6px 10px; }
   .gathering h2 { font-size: 1.1rem; }
 }
+
+/* shouts, goenda and jera */
+.shouts { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; pointer-events: auto; }
+.shout { min-width: 42px; height: 42px; padding: 0 8px; border-radius: 21px; background: #2a1a10d9; border: 2px solid #d9a441; color: #fff6e0; font-size: 1.3rem; line-height: 1; box-shadow: 0 3px 0 #3a2208; transition: transform .08s; }
+.shout:active:not(:disabled) { transform: scale(.9); }
+.shout:disabled { opacity: .45; }
+.shout.name { font-size: .9rem; font-weight: 700; }
+.suspect-pick { display: flex; flex-direction: column; gap: 6px; align-items: stretch; }
+.btn.small { min-height: 36px; padding: 2px 12px; font-size: .9rem; }
+.jera { display: flex; flex-direction: column; gap: 8px; align-items: center; animation: pop .3s cubic-bezier(.2, 1.4, .4, 1); }
+.jera .btn { font-size: .95rem; }
+.sleuth { font-weight: 700; color: #9be15d; }
+@media (max-height: 500px) {
+  .shout { min-width: 36px; height: 36px; font-size: 1.1rem; }
+}

@@ -160,7 +160,8 @@ function Glasses() {
   );
 }
 
-const a = new Vector3(), b = new Vector3(), dir = new Vector3();
+// `want` and `spotAt` are kept apart from a/b, which aim() overwrites
+const a = new Vector3(), b = new Vector3(), dir = new Vector3(), want = new Vector3(), spotAt = new Vector3();
 const turnQ = new Quaternion(), parentQ = new Quaternion(), boneQ = new Quaternion(), rootQ = new Quaternion();
 
 // Swing a bone so that it points along `target` (world space), blended by `weight`.
@@ -323,7 +324,8 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
       g.position.x = MathUtils.lerp(g.position.x, x, k);
       g.position.z = MathUtils.lerp(g.position.z, z, k);
       // the impatient ones bounce a little while waiting
-      g.position.y = pose.fidget && Date.now() > pose.fidget - 5000 ? Math.abs(Math.sin(performance.now() / 110 + seat)) * 0.025 : 0;
+      g.position.y = gest?.bounce ? Math.abs(Math.sin(performance.now() / 90)) * 0.06
+        : pose.fidget && Date.now() > pose.fidget - 5000 ? Math.abs(Math.sin(performance.now() / 110 + seat)) * 0.025 : 0;
       const turn = Math.atan2(Math.sin(angle + Math.PI - g.rotation.y), Math.cos(angle + Math.PI - g.rotation.y));
       g.rotation.y += turn * (1 - Math.exp(-dt * 6));
       play(gest?.clip ?? (clapping ? 'Clapping' : standing ? 'Idle' : 'Sitting'));
@@ -348,13 +350,14 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
     if (s.aim > 0.01 || kick > 0.01) {
       const { upperL, lowerL, handL, upperR, lowerR, handR, legR, shinR, footR } = rig.bones;
       const towards = (bone, child, [px, py, pz], w) => aim(bone, child, dir.set(px, py, pz).normalize().applyQuaternion(rootQ), w);
-      // the torch hand follows whoever the light is on
-      const lit = s.arms === 'point' && typeof pose.torch === 'function' ? pose.torch() : null;
+      // the torch hand follows the light; a pointing shout points at whoever is named
+      const named = gest?.at ? spots.get(gest.at)?.at : null;
+      const lit = s.arms !== 'point' ? null : typeof pose.torch === 'function' ? pose.torch() : named ? spotAt.copy(named).setY(0.9) : null;
       if (lit && s.aim > 0.01) {
         upperR.getWorldPosition(a);
-        aim(upperR, lowerR, b.copy(lit).sub(a).normalize(), s.aim);
+        aim(upperR, lowerR, want.copy(lit).sub(a).normalize(), s.aim);
         lowerR.getWorldPosition(a);
-        aim(lowerR, handR, b.copy(lit).sub(a).normalize(), s.aim);
+        aim(lowerR, handR, want.copy(lit).sub(a).normalize(), s.aim);
       } else if (s.aim > 0.01) {
         const flap = Math.sin(performance.now() / 90) * 0.35;
         for (const [upper, lower, hand, side] of [[upperL, lowerL, handL, 1], [upperR, lowerR, handR, -1]]) {

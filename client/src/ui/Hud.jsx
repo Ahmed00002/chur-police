@@ -3,6 +3,7 @@ import { MIN_PLAYERS, MAX_PLAYERS, POINTS, POLICE_SECONDS } from '../../../share
 import { send, leave, findMatch, showTime, skipShow, useGame } from '../store.js';
 import { ROLE, num } from '../text.js';
 import Tools from './Tools.jsx';
+import { JERA, REACT_COOLDOWN_MS } from '../../../shared/fun.js';
 
 function Timer({ room }) {
   const deadline = useGame((s) => s.deadline);
@@ -116,7 +117,7 @@ function Pick({ room, me }) {
   const wait = room.waitMs > 0;
   return (
     <>
-      <p className="hint">{wait ? 'মন্টু ভাই কী বলে শোনো…' : 'উঠানের একটা চিটে চাপ দিন'}</p>
+      <p className="hint">{wait ? 'মন্টু ভাই কী বলে শোনো…' : 'উড়ন্ত চিট ধরো! আগে যে ধরবে তার 🫳'}</p>
       <div className="row">
         {room.chits.map((c, i) => (
           <button key={i} className="chip paper" data-chit={i} disabled={!!c.takenBy || wait} onClick={() => send('chit:pick', { chit: i })}>{num(i + 1)}</button>
@@ -135,30 +136,97 @@ function Reveal({ room }) {
     : <button className="btn big pulse" onClick={() => send('role:reveal')}>আমি {ROLE[revealStep]}, দেখাই</button>;
 }
 
-function Guess({ room }) {
-  const suspects = room.players.filter((p) => !p.role);
-  if (room.you.role !== 'police') return <p className="hint">চোর কে: {suspects.map((p) => p.name).join(' নাকি ')}?</p>;
-  return (
-    <>
-      <p className="hint">{room.waitMs > 0 ? 'মন্টু ভাই কী বলে শোনো…' : 'চোর কে? আলোয় থাকা একজনকে ধরুন'}</p>
-      <div className="row">
-        {suspects.map((p) => <button key={p.id} className="btn red big" data-suspect={p.id} disabled={room.waitMs > 0} onClick={() => send('police:guess', { targetId: p.id })}>{p.name}</button>)}
+// Shouts anyone can make while a round is on. The thief can shout "not me" too.
+const SHOUTS = [['notme', '🙅', 'আমি না'], ['laugh', '😂', 'হাসি'], ['whisper', '🤫', 'ফিসফিস'], ['whistle', '😗', 'শিস']];
+function ShoutBar({ room }) {
+  const [cool, setCool] = useState(false);
+  const [pointing, setPointing] = useState(false);
+  const shout = (kind, targetId) => {
+    setPointing(false);
+    setCool(true);
+    setTimeout(() => setCool(false), REACT_COOLDOWN_MS);
+    send('shout', { kind, targetId });
+  };
+  const others = room.players.filter((p) => p.id !== room.you.id && (room.phase !== 'guess' || !p.role));
+  if (pointing) {
+    return (
+      <div className="shouts">
+        {others.map((p) => <button key={p.id} className="shout name" onClick={() => shout('point', p.id)}>👉 {p.name}</button>)}
+        <button className="shout" aria-label="বাদ" onClick={() => setPointing(false)}>✕</button>
       </div>
-    </>
+    );
+  }
+  return (
+    <div className="shouts">
+      {SHOUTS.map(([kind, emoji, label]) => <button key={kind} className="shout" aria-label={label} title={label} disabled={cool} onClick={() => shout(kind)}>{emoji}</button>)}
+      <button className="shout" aria-label="ওই যে চোর" title="ওই যে চোর!" disabled={cool} onClick={() => setPointing(true)}>👉</button>
+    </div>
   );
+}
+
+// The suspect being questioned picks an answer.
+function JeraReply({ jera }) {
+  const q = JERA[jera.q];
+  return (
+    <div className="jera">
+      <p className="hint">🔦 পুলিশ জেরা করছে: <b>{q.q}</b></p>
+      <div className="row">
+        {q.a.map((a, i) => <button key={a} className="btn" onClick={() => send('jera:reply', { choice: i })}>{a}</button>)}
+      </div>
+    </div>
+  );
+}
+
+function Guess({ room }) {
+  const { you, jera, asked = [] } = room;
+  const suspects = room.players.filter((p) => !p.role);
+  const wait = room.waitMs > 0;
+  const name = (id) => room.players.find((p) => p.id === id)?.name;
+  if (jera && jera.targetId === you.id && jera.answer === null) return <JeraReply jera={jera} />;
+  if (you.role === 'police') {
+    const busy = wait || !!jera;
+    return (
+      <>
+        <p className="hint">{wait ? 'মন্টু ভাই কী বলে শোনো…' : jera ? `${name(jera.targetId)}-কে জেরা চলছে…` : 'চোর কে? ধরো, নাকি আগে জেরা করবে?'}</p>
+        <div className="row">
+          {suspects.map((p) => (
+            <div key={p.id} className="suspect-pick">
+              <button className="btn red big" data-suspect={p.id} disabled={busy} onClick={() => send('police:guess', { targetId: p.id })}>ধরো {p.name}</button>
+              {!asked.includes(p.id) && <button className="btn blue small" data-ask={p.id} disabled={busy} onClick={() => send('police:ask', { targetId: p.id })}>🔦 জেরা</button>}
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  }
+  // the daroga and the citizens play goenda: a secret hunch, a star if right
+  if (you.role === 'citizen' || you.role === 'daroga') {
+    if (you.hunch) return <p className="hint">🕵️ তোমার ধারণা: {name(you.hunch)} (গোপন) 🤫</p>;
+    return (
+      <>
+        <p className="hint">🕵️ গোয়েন্দা: তোমার ধারণা কে চোর? কেউ জানবে না</p>
+        <div className="row">
+          {suspects.map((p) => <button key={p.id} className="chip" data-hunch={p.id} onClick={() => send('goenda:hunch', { targetId: p.id })}>{p.name}</button>)}
+        </div>
+      </>
+    );
+  }
+  return <p className="hint">চুপচাপ থাকো… নাকি ব্লাফ দেবে? 😏</p>;
 }
 
 function Scores({ players, points }) {
   const rows = [...players].sort((a, b) => b.total - a.total);
+  const stars = players.some((p) => p.stars > 0);
   return (
     <div className="scroll">
       <table>
-        <thead><tr><th>নাম</th>{points && <><th>রোল</th><th>এই রাউন্ড</th></>}<th>মোট</th></tr></thead>
+        <thead><tr><th>নাম</th>{points && <><th>রোল</th><th>এই রাউন্ড</th></>}{stars && <th>🕵️</th>}<th>মোট</th></tr></thead>
         <tbody>
           {rows.map((p) => (
             <tr key={p.id}>
               <td>{points ? '' : `${num(1 + rows.filter((x) => x.total > p.total).length)}. `}{p.name}</td>
               {points && <><td>{ROLE[p.role]}</td><td>{num(points[p.id] ?? 0)}</td></>}
+              {stars && <td>{p.stars ? `⭐${num(p.stars)}` : ''}</td>}
               <td><b>{num(p.total)}</b></td>
             </tr>
           ))}
@@ -240,6 +308,7 @@ function Final({ room, me, isHost }) {
     findMatch(me.name);
   };
   const best = Math.max(...room.players.map((p) => p.total));
+  const sleuth = Math.max(0, ...room.players.map((p) => p.stars ?? 0));
   // the champions' line-up plays first; the score board follows
   const [board, setBoard] = useState(false);
   useEffect(() => {
@@ -252,6 +321,7 @@ function Final({ room, me, isHost }) {
       <div className="board">
         <div className="trophy">🏆</div>
         <h2>{room.players.filter((p) => p.total === best).map((p) => p.name).join(', ')} জিতেছে!</h2>
+        {sleuth > 0 && <p className="sleuth">🕵️ সেরা গোয়েন্দা: {room.players.filter((p) => p.stars === sleuth).map((p) => p.name).join(', ')} ⭐{num(sleuth)}</p>}
         <Scores players={room.players} />
         <div className="row">
           {isHost && <button className="btn green" onClick={() => send('game:again')}>আবার খেলুন</button>}
@@ -289,6 +359,7 @@ export function Dock({ room, onInsets }) {
     <section ref={ref} className="dock" data-phase={room.phase}>
       {!connected && <p className="error">নেট নেই, আবার যোগ দেওয়ার চেষ্টা চলছে…</p>}
       {error && <p className="error" role="alert">{error}</p>}
+      {['pick', 'reveal', 'guess'].includes(room.phase) && (room.phase !== 'pick' || me.picked) && <ShoutBar room={room} />}
       <View key={room.round} room={room} me={me} isHost={isHost} />
     </section>
   );
