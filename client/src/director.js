@@ -14,7 +14,7 @@ const ROLE_UP = {
   // the daroga holds the pose through "hajir" and the assalamualaikum after it
   daroga: { arms: 'raise', ms: voiceWait('darogaUp') + 2400, shot: voiceWait('darogaUp') + 2400 },
   citizen: { arms: 'wave', ms: 1700 },
-  police: { arms: 'salute', ms: 1900, shot: 1900 },
+  police: { arms: 'salute', ms: 2600, shot: 3000 },
 };
 
 // how long a newcomer takes to walk from the gate to the pira
@@ -131,8 +131,6 @@ export function useDirector(room, queue) {
         playClip('alert', { len: 0.9, gain: 0.8 });
         // the server keeps the police's hands still until this line is over (guessIntroMs)
         later(800, () => say(SAY.guess, { voice: 'guess', now: true }));
-        const police = room.players.find((p) => p.role === 'police');
-        if (police) holdShot('intro', police.id, 1200);
       }
       if (room.phase === 'result' && !fresh) afterShow(room, later);
       if (room.phase === 'final') {
