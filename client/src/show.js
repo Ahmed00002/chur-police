@@ -2,7 +2,7 @@
 // time since the result arrived, so animation, camera, bubbles and sound stay together.
 import { escapePath, polar } from './scene/layout.js';
 import { SAY } from './text.js';
-import { sceneMarks, CUFF_AFTER } from '../../shared/scene.js';
+import { sceneMarks, CUFF_AFTER, BICHAR_S, MAAF_S } from '../../shared/scene.js';
 import { voiceWait } from '../../shared/voices.js';
 
 export const RUN_SPEED = 3.8;
@@ -49,7 +49,10 @@ export function buildShow({ correct, timedOut }) {
     ...hits.map((h) => ({ t: h.t, ...h.sound })),
     { t: m.launch + 0.15, clip: 'scream', from: 0.75, len: 2.0, gain: 0.8 },
     { t: m.beat + 2.4, clip: 'rag-korla', from: 0.12, gain: 1.1 },
-    { t: m.sorry, clip: 'maaf', from: 0.18, len: 3.0 },
+    // from the ground: the thief leaves it to Allah, the police beg pardon
+    correct
+      ? { t: m.sorry, clip: 'bicharDilam', len: BICHAR_S, gain: 0.9 }
+      : { t: m.sorry, clip: 'maaf', from: 0.18, len: MAAF_S },
     // "tuii chor!" and "ami na sir!"
     { t: m.cuff, clip: 'vine-boom', gain: 0.75 },
     { t: m.lead + 2.95, clip: 'bolen-ki', gain: 0.9 },
@@ -63,7 +66,7 @@ export function buildShow({ correct, timedOut }) {
     ? [
       { from: m.scared, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😱' },
       { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'ধর ব্যাটাকে! 😡' },
-      { from: m.sorry + 0.2, to: m.sorry + 3.2, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
+      { from: m.sorry + 0.2, to: m.sorry + BICHAR_S, who: 'victim', text: 'আল্লাহ, তোমার কাছে বিচার দিলাম! 😭' },
     ]
     : [
       { from: m.arrest + 0.15, to: m.reveal, who: 'target', text: 'আমি তো বলেই ছিলাম! 😤' },
@@ -71,7 +74,7 @@ export function buildShow({ correct, timedOut }) {
       { from: m.run, to: m.oh, who: 'runner', text: 'টা টা! 👋' },
       { from: m.oh, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😰' },
       { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'তুই কেন ধরলি না? 😡' },
-      { from: m.sorry + 0.2, to: m.sorry + 3.2, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
+      { from: m.sorry + 0.2, to: m.sorry + MAAF_S, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
     ]);
 
   // Montu Bhai's subtitle lines, each with its recording

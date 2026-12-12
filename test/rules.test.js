@@ -253,3 +253,18 @@ test('every narrator line has a recording, and shared/voices.js matches the file
     assert.ok(Math.abs((VOICE_MS[key] ?? -1e9) - ms) < 30, `n-${key}.mp3 is ${ms} ms but shared/voices.js says ${VOICE_MS[key]}`);
   }
 });
+
+test('after the beating the thief leaves it to Allah; only the police beg pardon', async () => {
+  const { buildShow } = await import('../client/src/show.js');
+  const clips = (show) => show.sounds.map((s) => s.clip);
+  const caught = buildShow({ correct: true, timedOut: false });
+  const wrong = buildShow({ correct: false, timedOut: false });
+  assert.ok(clips(caught).includes('bicharDilam'));
+  assert.ok(!clips(caught).includes('maaf'));
+  assert.ok(clips(wrong).includes('maaf'));
+  assert.ok(!clips(wrong).includes('bicharDilam'));
+  // Montu Bhai's last line waits for the thief to finish
+  const bichar = caught.sounds.find((s) => s.clip === 'bicharDilam');
+  const last = caught.sounds.find((s) => s.clip === 'n-caughtEnd');
+  assert.ok(last.t >= bichar.t + bichar.len);
+});
