@@ -38,7 +38,7 @@ queue ar room memory-te thake, tai ekadhik instance dile player-ra alada hoye ja
 
 ## Maar-er scene
 
-Police chor dhorle: sobai khushi, chor "আরে বাপরে", tarpor sobai mile dhulai. Vul dhorle: chor
+Age police dour diye je-ke chor bhabche tar kache giye hat-kora pore ("তুইই চোর!"). Tarpor: police chor dhorle: sobai khushi, chor "আরে বাপরে", tarpor sobai mile dhulai. Vul dhorle: chor
 "আমি অন্য লেভেলের চোর" bole dour, police "আরে বাপরে", tarpor police-ke dhulai. Shob timing
 client/src/show.js e (MARKS, sounds, speech). Sound file client/public/sounds/ e; notun clip dile
 client/src/sound.js er CLIPS list-e naam jog korun. Scene "এড়িয়ে যান" diye skip kora jay.

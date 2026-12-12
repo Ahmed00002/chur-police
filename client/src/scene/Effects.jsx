@@ -56,7 +56,8 @@ export default function Effects({ scene: { show, cast } }) {
     words.current.position.set(victim.at.x, 0, victim.at.z);
     const said = show.speech[line];
     if (said) {
-      const who = said.who === 'runner' ? spots.get(cast.runner) : said.who === 'mob' ? spots.get(cast.mob[0]) : victim;
+      const id = { runner: cast.runner, mob: cast.mob[0], police: cast.police, target: cast.target }[said.who] ?? cast.victim;
+      const who = spots.get(id);
       if (who) speech.current.position.set(who.head.x, who.head.y + 0.55, who.head.z);
     }
   });

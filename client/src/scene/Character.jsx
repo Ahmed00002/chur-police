@@ -246,6 +246,7 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
 
     if (label.current) label.current.position.copy(g.worldToLocal(b.copy(spot.head))).y += 0.45;
     const { stick, cuffs } = extras.current;
+    if (cuffs) cuffs.visible = s.arms === 'cuffs' && s.aim > 0.5;
     if (stick) { rig.bones.handL.getWorldPosition(b); stick.position.copy(body.current.worldToLocal(b)); }
     if (cuffs) {
       [rig.bones.handL, rig.bones.handR].forEach((hand, i) => {
@@ -284,7 +285,7 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
         {player.role === 'daroga' && (
           <mesh castShadow ref={(m) => { extras.current.stick = m; }}><cylinderGeometry args={[0.022, 0.022, 0.8, 8]} /><Mat c="#6b4423" /></mesh>
         )}
-        {cuffed && (
+        {(cuffed || pose.target) && (
           <group ref={(m) => { extras.current.cuffs = m; }}>
             {[0, 1].map((i) => <mesh key={i}><torusGeometry args={[0.062, 0.017, 8, 18]} /><Mat c="#d7dde6" metalness={0.9} roughness={0.25} /></mesh>)}
           </group>

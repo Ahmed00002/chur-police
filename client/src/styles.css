@@ -148,3 +148,4 @@ th:first-child, td:first-child { text-align: left; }
 @keyframes pulse { 50% { transform: scale(1.06); } }
 @keyframes pulse-timer { 50% { transform: translateX(-50%) scale(1.1); } }
 @keyframes unfold { from { transform: rotateX(90deg) rotate(-3deg); } }
+.banner.arrest { position: fixed; animation: drop .4s cubic-bezier(.2, 1.4, .4, 1) both; z-index: 21; font-size: 1.15rem; top: calc(max(8px, env(safe-area-inset-top)) + 54px); }

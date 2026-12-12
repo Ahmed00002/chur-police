@@ -21,6 +21,7 @@ function CameraRig({ radius, focus, menu, insets, scene }) {
   const goal = useRef(new Vector3());
   const shift = useRef([0, 0]);
   const first = useRef(true);
+  const lastShot = useRef('');
   useFrame(({ camera, size, clock }, delta) => {
     const k = first.current ? 1 : 1 - Math.exp(-delta * 2.5);
     first.current = false;
@@ -52,6 +53,9 @@ function CameraRig({ radius, focus, menu, insets, scene }) {
     const shot = scene ? shotAt(scene.show, t, scene.cast) : { type: 'wide' };
     const spot = shot.id ? spots.get(shot.id) : null;
     let shake = 0;
+    const key = shot.type + shot.id;
+    const changed = lastShot.current !== key;
+    lastShot.current = key;
     if (!spot) {
       camera.position.lerp(
         goal.current.set(fx * 0.3, dir[1] * dist + 0.4, dist * dir[2] + fz * 0.15), k);
@@ -61,7 +65,7 @@ function CameraRig({ radius, focus, menu, insets, scene }) {
       const { x, z } = spot.at;
       const len = Math.hypot(x, z) || 1;
       const [away, up, height] = {
-        face: [tall ? 2.9 : 2.5, 1.6, 0.95],
+        face: [tall ? 3.2 : 2.8, 1.7, 1.3],
         follow: [tall ? 5.2 : 4.4, 2.8, 0.8],
         brawl: [tall ? 4.4 : 3.5, 3.1, 0.65],
       }[shot.type];
@@ -71,6 +75,8 @@ function CameraRig({ radius, focus, menu, insets, scene }) {
         x + (cx * Math.cos(swing) - cz * Math.sin(swing)) * away, up,
         z + (cz * Math.cos(swing) + cx * Math.sin(swing)) * away), 1 - Math.exp(-delta * 4));
       look.current.lerp(goal.current.set(x, height, z), 1 - Math.exp(-delta * 6));
+      // a cut to a far-away place is a cut, not a flight over the yard
+      if (changed && camera.position.distanceTo(look.current) > 9) camera.position.lerp(look.current.clone().setY(up).add(goal.current.set(cx * away, 0, cz * away)), 1);
       if (shot.type === 'brawl') {
         const hit = scene.show.hits.findLast((h) => h.t <= t);
         if (hit) shake = Math.max(0, 1 - (t - hit.t) / 0.22) * (hit.big ? 0.16 : 0.06);
@@ -119,6 +125,7 @@ export default function Scene({ room, insets }) {
           const pose = {
             standing: !!p.role,
             cuffed: done && p.role === 'chur' && result.correct,
+            target: done && p.id === result.targetId,
             clapping: false,
           };
           return (

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MIN_PLAYERS, MAX_PLAYERS, POINTS, POLICE_SECONDS } from '../../../shared/rules.js';
+import { ARREST } from '../show.js';
 import { send, leave, findMatch, showTime, skipShow, useGame } from '../store.js';
 import { ROLE, num } from '../text.js';
 import Tools from './Tools.jsx';
@@ -189,14 +190,16 @@ function Result({ room, isHost }) {
   }, [show]);
   const waiting = players.some((p) => !p.connected);
   const [playing, setPlaying] = useState(() => !!show && showTime() < show.end);
+  const [arrest, setArrest] = useState(() => !!show && showTime() < ARREST);
   useEffect(() => {
-    const id = setInterval(() => setPlaying(!!show && showTime() < show.end), 300);
+    const id = setInterval(() => { setPlaying(!!show && showTime() < show.end); setArrest(!!show && showTime() < ARREST); }, 250);
     return () => clearInterval(id);
   }, [show]);
   const verdict = result.correct ? 'চোর ধরা পড়েছে!' : result.timedOut ? 'সময় শেষ, চোর পালিয়েছে!' : 'ভুল! চোর পালিয়েছে!';
   return (
     <>
       {!playing && <div className={`verdict ${result.correct ? 'good' : 'bad'}`}>{verdict}</div>}
+      {playing && arrest && <div className="banner arrest">পুলিশ ধরল {players.find((p) => p.id === result.targetId)?.name}-কে!</div>}
       {playing && <button className="btn skip" onClick={() => { skipShow(); setBoard(true); }}>এড়িয়ে যান ⏭</button>}
       {board && (
         <div className="modal clear">

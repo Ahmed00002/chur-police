@@ -4,6 +4,9 @@ import { escapePath, polar } from './scene/layout.js';
 
 export const RUN_SPEED = 3.8;
 const HIT_GAP = 0.55;
+// First the police run to the one they suspect and put the handcuffs on him.
+export const ARREST = 3.9;
+const CUFF_AT = 1.7;
 
 const MARKS = {
   caught: { scared: 3.0, rush: 4.9, beat: 6.3, launch: 11.9, down: 13.9, end: 17.5 },
@@ -19,7 +22,7 @@ const HIT_SOUNDS = [
 const WORDS = ['ঢিশুম!', 'ঠাস!', 'চটাস!', 'ধুপ!', 'ধামা!', 'পটাশ!', 'ঘুষি!', 'লাত্থি!'];
 
 export function buildShow({ correct }) {
-  const m = correct ? MARKS.caught : MARKS.escaped;
+  const m = Object.fromEntries(Object.entries(correct ? MARKS.caught : MARKS.escaped).map(([k, v]) => [k, v + ARREST]));
   const hits = [];
   for (let t = m.beat + 0.7; t < m.launch - 0.2; t += HIT_GAP) {
     const i = hits.length;
@@ -29,11 +32,11 @@ export function buildShow({ correct }) {
 
   const sounds = correct
     ? [
-      { t: 0, clip: 'yay', from: 0.1, len: 3.0 },
+      { t: ARREST, clip: 'yay', from: 0.1, len: 3.0 },
       { t: m.scared, clip: 'are-baap-re' },
     ]
     : [
-      { t: 0, clip: 'wrong' },
+      { t: ARREST, clip: 'wrong' },
       { t: m.reveal, clip: 'suspense', from: 0.22 },
       { t: m.brag, clip: 'alag-level' },
       { t: m.run, clip: 'escape', from: 0.36, len: 1.8 },
@@ -47,7 +50,11 @@ export function buildShow({ correct }) {
     { t: m.down, clip: 'maaf', from: 0.18 },
   );
 
-  const speech = correct
+  const arrest = [
+    { from: CUFF_AT, to: 2.9, who: 'police', text: 'তুইই চোর! 👮' },
+    { from: 2.9, to: ARREST, who: 'target', text: 'আমি না স্যার! 😭' },
+  ];
+  const speech = arrest.concat(correct
     ? [
       { from: m.scared, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😱' },
       { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'ধর ব্যাটাকে! 😡' },
@@ -59,7 +66,7 @@ export function buildShow({ correct }) {
       { from: m.oh, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😰' },
       { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'এই পুলিশ, দাঁড়া! 😡' },
       { from: m.down + 0.2, to: m.end + 3, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
-    ];
+    ]);
 
   return { correct, marks: m, hits, sounds, speech, end: m.end };
 }
@@ -71,7 +78,7 @@ export function castShow(players, result) {
   const victim = result.correct ? chur : police;
   const runner = result.correct ? null : chur;
   const mob = players.filter((p) => p !== victim && p !== runner);
-  return { victim: victim?.id, runner: runner?.id, police: police?.id, mob: mob.map((p) => p.id) };
+  return { victim: victim?.id, runner: runner?.id, police: police?.id, target: result.targetId, mob: mob.map((p) => p.id) };
 }
 
 const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
@@ -101,8 +108,31 @@ export function alongPath(points, distance) {
 // info: { id, cast, angle, radius, seatOf(id) -> angle }
 export function actorAt(show, t, { id, cast, angle, radius, seatOf }) {
   const m = show.marks;
-  const [sx, , sz] = polar(angle, radius);
+  let [sx, , sz] = polar(angle, radius);
+  const seat = [sx, sz];
+  // where the police stand beside the suspect
+  const [ox, , oz] = polar(seatOf(cast.target), radius);
+  const side = Math.hypot(seat[0] - ox, seat[1] - oz) || 1;
+  const stand = [ox + ((seat[0] - ox) / side) * 0.75, oz + ((seat[1] - oz) / side) * 0.75];
+  const police = id === cast.police;
+  const cuffed = t >= CUFF_AT && t < ARREST;
+  if (police && show.correct) [sx, sz] = stand;
   const base = { x: sx, z: sz, y: 0, face: angle + Math.PI, clip: 'Idle', tilt: 0, spin: 0, arms: null, kick: 0, visible: true };
+
+  if (t < ARREST) {
+    const watch = { ...base, x: seat[0], z: seat[1], face: faceTo(seat[0], seat[1], seatOf(cast.target), radius) };
+    if (police) {
+      const u = ease(t / CUFF_AT);
+      return { ...base, x: mix(seat[0], stand[0], u), z: mix(seat[1], stand[1], u), face: Math.atan2(ox - seat[0], oz - seat[1]), clip: u < 1 ? 'Run' : 'Idle', arms: cuffed ? 'point' : null };
+    }
+    if (id === cast.target) return { ...base, x: seat[0] + (cuffed ? Math.sin(t * 40) * 0.02 : 0), z: seat[1], arms: cuffed ? 'cuffs' : null };
+    return watch;
+  }
+
+  if (!show.correct && police && t < m.reveal) {
+    const u = ease((t - ARREST) / 1);
+    return { ...base, x: mix(stand[0], seat[0], u), z: mix(stand[1], seat[1], u), clip: u < 1 ? 'Run' : 'Idle', arms: u >= 1 ? 'point' : null, face: u < 1 ? Math.atan2(seat[0] - stand[0], seat[1] - stand[1]) : faceTo(seat[0], seat[1], seatOf(cast.runner), radius) };
+  }
 
   if (id === cast.victim) {
     if (show.correct && t >= m.scared && t < m.beat) return { ...base, x: sx + Math.sin(t * 45) * 0.025, arms: 'cover' };
@@ -170,6 +200,8 @@ function faceTo(x, z, targetAngle, radius) {
 // What the camera looks at.
 export function shotAt(show, t, cast) {
   const m = show.marks;
+  if (t < CUFF_AT) return { type: 'follow', id: cast.police };
+  if (t < ARREST) return { type: 'face', id: cast.target };
   if (t >= m.end) return { type: 'wide' };
   if (t >= m.rush) return { type: 'brawl', id: cast.victim };
   if (show.correct) return t < m.scared ? { type: 'wide' } : { type: 'face', id: cast.victim };
