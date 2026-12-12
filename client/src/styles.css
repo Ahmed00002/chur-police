@@ -37,19 +37,34 @@ h2 { font-size: 1.25rem; line-height: 1.3; }
 .avatar { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 50%; background: linear-gradient(#ffd45c, #f09a1e); color: #3a2000; font-weight: 700; font-size: 1.2rem; }
 .profile input { width: min(170px, 38vw); min-height: 38px; padding: 4px 10px; text-align: left; background: #0000; color: #fff6e0; border: 0; border-radius: 20px; }
 .profile input::placeholder { color: #fff6e0a0; }
-.home .logo { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 60px); left: 0; right: 0; }
+.home .title { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.tagline { margin-top: -4px; padding: 2px 16px; font-family: 'Galada', 'Hind Siliguri', cursive; font-size: clamp(1.05rem, 3.6vmin, 1.5rem); color: #fff2c8; text-shadow: 0 2px 6px #000c, 0 0 18px #ff9a3a88; }
 .home-bottom { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .home-actions { width: min(380px, 100%); display: flex; flex-direction: column-reverse; align-items: stretch; gap: 14px; }
 .start { display: flex; flex-direction: column; align-items: center; padding: 10px 34px; border-radius: 20px; color: #3a2000; background: linear-gradient(#ffe27a, #ffb320 55%, #f08a12); border: 4px solid #5a3a1e; box-shadow: 0 6px 0 #5a3a1e, 0 0 28px #ffc23c99, inset 0 3px 0 #fff8; animation: pulse 1.6s ease-in-out infinite; }
 .start b { font-size: 1.9rem; line-height: 1.3; }
 .start span { font-size: .8rem; font-weight: 700; }
 .start:active { transform: translateY(4px); }
-.searching { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: #140b0480; }
+/* the start button is a chit torn from a school khata */
+.start.chit-paper { position: relative; color: #2b2a6b; border: 0; border-radius: 4px 4px 10px 4px; transform: rotate(-2deg); background:
+  linear-gradient(90deg, #0000 22px, #e0525266 22px, #e0525266 24px, #0000 24px),
+  repeating-linear-gradient(#fdf8ea 0 21px, #a9c3e8 21px 22px);
+  box-shadow: 0 8px 0 #0003, 0 12px 24px #0009, 0 0 34px #ffc23c66; animation: sway 3.2s ease-in-out infinite; }
+.start.chit-paper::after { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 8px; background: linear-gradient(135deg, #fdf8ea 33%, #0000 34%) 0 0 / 12px 8px, linear-gradient(225deg, #fdf8ea 33%, #0000 34%) 0 0 / 12px 8px; }
+.start.chit-paper b { font-family: 'Galada', 'Hind Siliguri', cursive; font-weight: 400; font-size: 2.1rem; color: #9c2f22; }
+.start.chit-paper span { color: #2b2a6b; }
+.start.chit-paper:active { transform: rotate(-2deg) translateY(4px); }
+@keyframes sway { 50% { transform: rotate(1deg) scale(1.04); } }
+.searching { position: absolute; left: 0; right: 0; bottom: 0; display: flex; justify-content: center; padding: 0 12px max(12px, env(safe-area-inset-bottom)); pointer-events: none; background: linear-gradient(#0000, #140b04b0); }
+.gathering { pointer-events: auto; width: min(460px, 100%); display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 20px; background: linear-gradient(#6b4524e6, #43290fe6); border: 3px solid #d9a441; box-shadow: 0 10px 30px #0008; animation: pop .35s cubic-bezier(.2, 1.4, .4, 1); }
+.gathering h2 { font-family: 'Galada', 'Hind Siliguri', cursive; font-weight: 400; font-size: 1.35rem; color: #ffd45c; text-shadow: 0 2px 0 #3a2208; }
+.gathering .btn { min-height: 40px; padding: 4px 16px; }
+.waited { font-weight: 700; opacity: .85; }
 .spinner { width: 46px; height: 46px; border-radius: 50%; border: 6px solid #fff3; border-top-color: #ffd45c; animation: spin 1s linear infinite; flex: none; }
 .seats { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
 .seats span { min-width: 64px; padding: 4px 10px; border-radius: 12px; border: 2px dashed #fff6; opacity: .6; }
 .seats span.full { border: 2px solid #9be15d; opacity: 1; font-weight: 700; }
-.logo { font-size: clamp(2.8rem, 12vmin, 6rem); line-height: 1.15; color: #ffd45c; -webkit-text-stroke: 8px #4a2507; paint-order: stroke fill; filter: drop-shadow(0 6px 0 #0006); }
+.logo { font-family: 'Galada', 'Hind Siliguri', cursive; font-weight: 400; font-size: clamp(3rem, 13vmin, 6.4rem); line-height: 1.2; color: #ffd45c; -webkit-text-stroke: 8px #4a2507; paint-order: stroke fill; filter: drop-shadow(0 6px 0 #0006); }
 .logo span { color: #ff7a59; }
 .menu { width: 100%; display: flex; flex-direction: column; gap: 12px; }
 .menu form { display: flex; gap: 8px; align-items: center; }
@@ -120,7 +135,6 @@ th:first-child, td:first-child { text-align: left; }
 }
 @media (max-height: 500px) {
   .logo { font-size: 2.4rem; }
-  .home .logo { top: max(8px, env(safe-area-inset-top)); pointer-events: none; }
   .home .modal .board { gap: 6px; padding: 10px; }
   .home .modal .board p, .spinner { display: none; }
   .btn, .btn.big { min-height: 40px; font-size: 1rem; }
@@ -149,3 +163,30 @@ th:first-child, td:first-child { text-align: left; }
 @keyframes pulse-timer { 50% { transform: translateX(-50%) scale(1.1); } }
 @keyframes unfold { from { transform: rotateX(90deg) rotate(-3deg); } }
 .banner.arrest { position: fixed; animation: drop .4s cubic-bezier(.2, 1.4, .4, 1) both; z-index: 21; font-size: 1.15rem; top: calc(max(8px, env(safe-area-inset-top)) + 54px); }
+
+/* Montu Bhai, the narrator */
+.narrator { position: fixed; z-index: 22; left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); display: flex; justify-content: center; pointer-events: none; }
+.narrator p { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 8px; padding: 6px 16px; border-radius: 14px; background: #120a05d9; border-left: 4px solid #ffd45c; box-shadow: 0 6px 18px #0008; text-align: center; animation: sub .3s ease-out; }
+.narrator b { color: #ffd45c; font-size: .8rem; white-space: nowrap; }
+.narrator span { font-size: 1.05rem; font-weight: 700; line-height: 1.35; }
+.narrator.far p { background: #1a1408c0; border-left-color: #9be15d; font-style: italic; }
+.narrator.far span { font-family: 'Galada', 'Hind Siliguri', cursive; font-weight: 400; font-size: 1.2rem; color: #fff2c8; }
+@keyframes sub { from { opacity: 0; transform: translateY(8px); } }
+
+/* load-shedding */
+.blackout { position: fixed; inset: 0; z-index: 30; background: #000; opacity: 0; pointer-events: none; transition: opacity .5s; }
+.blackout.on { opacity: .95; transition: opacity .06s; }
+
+.countdown { position: fixed; z-index: 25; left: 50%; top: 42%; transform: translate(-50%, -50%); font-family: 'Galada', 'Hind Siliguri', cursive; font-size: clamp(5rem, 26vmin, 11rem); line-height: 1; color: #ffd45c; -webkit-text-stroke: 10px #4a2507; paint-order: stroke fill; pointer-events: none; animation: tick 1s ease-out both; }
+@keyframes tick { from { transform: translate(-50%, -50%) scale(1.8); opacity: 0; } 30% { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: .2; } }
+
+.tag.ghost { background: #2a1a1080; border: 2px dashed #ffd45c99; }
+.speech.small { font-size: .85rem; padding: 4px 10px; max-width: 170px; }
+.tip { max-width: min(320px, 80vw); text-align: center; font-family: 'Galada', 'Hind Siliguri', cursive; font-size: 1.15rem; color: #fff2c8; opacity: .9; }
+@media (max-height: 500px) {
+  .home .title { top: max(8px, env(safe-area-inset-top)); }
+  .tagline { font-size: .95rem; }
+  .narrator span { font-size: .92rem; }
+  .gathering { gap: 4px; padding: 6px 10px; }
+  .gathering h2 { font-size: 1.1rem; }
+}

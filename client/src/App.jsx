@@ -1,6 +1,9 @@
-import { Component, useCallback, useEffect, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useState } from 'react';
 import { useGame } from './store.js';
-import { sfx, unlockAudio, playClip, playClips, stopClips } from './sound.js';
+import { unlockAudio, playClips, stopClips } from './sound.js';
+import { useDirector } from './director.js';
+import { useStory } from './story.js';
+import Narrator from './ui/Narrator.jsx';
 import Scene from './scene/Scene.jsx';
 import Home from './ui/Home.jsx';
 import Loading from './ui/Loading.jsx';
@@ -17,41 +20,30 @@ class SceneGuard extends Component {
   }
 }
 
-function useSounds(room) {
-  const last = useRef('');
-  const standing = useRef(0);
+// The clips of the comedy scene; everything else is cued by the director.
+function useSceneSounds() {
   const show = useGame((s) => s.show);
   const showAt = useGame((s) => s.showAt);
 
   // the clips of the comedy scene; leaving the scene or skipping it cuts them off
   useEffect(() => {
     if (!show || showAt < 0) return;
-    playClips(show.sounds);
+    // the scene may start a moment later, after Montu Bhai's current line
+    const delay = Math.max(0, showAt - performance.now()) / 1000;
+    playClips(show.sounds.map((s) => ({ ...s, t: s.t + delay })));
     return stopClips;
   }, [show, showAt]);
-
-  useEffect(() => {
-    if (!room) { last.current = ''; standing.current = 0; return; }
-    // someone got up to show who they are
-    const up = room.players.filter((p) => p.role).length;
-    if ((room.phase === 'reveal' || room.phase === 'guess') && up > standing.current) playClip('stand-up', { gain: 1.3 });
-    standing.current = room.phase === 'pick' ? 0 : up;
-    const key = `${room.phase}-${room.revealStep}-${room.round}`;
-    if (key === last.current) return;
-    last.current = key;
-    if (room.phase === 'pick') sfx.rustle();
-    if (room.phase === 'reveal') sfx.dhol();
-    if (room.phase === 'guess') playClip('shocked', { t: 0.4, len: 1.25, gain: 0.7 });
-    if (room.phase === 'final') { sfx.win(); playClip('laugh', { t: 0.8, len: 4 }); }
-  }, [room]);
 }
 
 export default function App() {
   const room = useGame((s) => s.room);
   const inGame = !!room?.you;
+  const queue = useGame((s) => s.queue);
+  const dark = useStory((s) => s.dark);
   const [insets, setInsets] = useState(NONE);
   const onInsets = useCallback((next) => setInsets((old) => (Math.abs(old.right - next.right) + Math.abs(old.bottom - next.bottom) < 2 ? old : next)), []);
-  useSounds(room);
+  useSceneSounds();
+  useDirector(inGame ? room : null, inGame ? null : queue);
   useEffect(() => {
     window.addEventListener('pointerdown', unlockAudio);
     return () => window.removeEventListener('pointerdown', unlockAudio);
@@ -61,8 +53,10 @@ export default function App() {
   return (
     <div className="game">
       <div className="stage">
-        <SceneGuard><Scene room={inGame ? room : null} insets={insets} /></SceneGuard>
+        <SceneGuard><Scene room={inGame ? room : null} insets={insets} queue={inGame ? null : queue} myName={queue?.me} /></SceneGuard>
       </div>
+      <div className={`blackout ${dark ? 'on' : ''}`} aria-hidden="true" />
+      <Narrator bottom={inGame ? insets.bottom : queue ? 150 : 0} />
       <Loading />
       {inGame ? (
         <>

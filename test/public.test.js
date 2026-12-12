@@ -4,15 +4,15 @@ import { io as connect } from 'socket.io-client';
 import { createApp } from '../server/app.js';
 import { Room } from '../server/room.js';
 
-const T = { pickMs: 300, revealMs: 300, graceMs: 60, publicGraceMs: 60, secondMs: 20, resultMs: 20, fillMs: 80, botMinMs: 2, botMaxMs: 10 };
+const T = { pickMs: 300, revealMs: 300, graceMs: 60, publicGraceMs: 60, secondMs: 20, resultMs: 20, fillMs: 80, botMinMs: 2, botMaxMs: 10, pickGapMs: 5, revealGapMs: { daroga: 5, citizen: 5, police: 5 }, revealIntroMs: { daroga: 5, police: 5 }, pickIntroMs: { first: 5, other: 5 }, guessIntroMs: 5 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (check, ms = 8000) => {
   const end = Date.now() + ms;
   while (!check()) { assert.ok(Date.now() < end, 'timed out'); await sleep(5); }
 };
 
-async function server(t) {
-  const app = createApp({ timings: { ...T } });
+async function server(t, extra = {}) {
+  const app = createApp({ timings: { ...T, ...extra } });
   await new Promise((r) => app.http.listen(0, r));
   const clients = [];
   t.after(async () => { clients.forEach((c) => c.socket.close()); await app.close(); });
@@ -42,6 +42,34 @@ test('alone in the queue: bots fill the match, it plays 5 rounds and ends by its
   assert.ok(!JSON.stringify(me.state).includes('isBot'));
   assert.equal((await me.send('game:again')).error, 'HOST_ONLY');
   assert.equal(app.rooms.size, 1);
+});
+
+test('while one person waits, bots walk in one by one by name and keep a seat free', async (t) => {
+  const { open } = await server(t);
+  const me = open();
+  const seen = [];
+  me.socket.on('match:status', (s) => seen.push(s.names));
+  await me.send('match:find', { name: 'Numan' });
+  await until(() => me.state);
+  const before = seen.at(-1);
+  // three arrived one at a time, with names, and one seat was still free
+  assert.deepEqual(seen.map((n) => n.length), [1, 2, 3, 4]);
+  assert.equal(before[0], 'Numan');
+  // the bots who walked in are the ones who play
+  for (const name of before) assert.ok(me.state.players.some((p) => p.name === name));
+  assert.equal(me.state.players.length, 5);
+  assert.ok(!JSON.stringify(seen).includes('isBot'));
+});
+
+test('a person who joins late takes a bot\'s seat before the match starts', async (t) => {
+  const { app, open } = await server(t, { fillMs: 600 });
+  const humans = Array.from({ length: 5 }, open);
+  await humans[0].send('match:find', { name: 'First' });
+  await until(() => humans[0].queue?.names.length === 4);
+  for (let i = 1; i < 5; i++) await humans[i].send('match:find', { name: `Late${i}` });
+  await until(() => humans.every((c) => c.state));
+  const [room] = app.rooms.values();
+  assert.ok(room.players.every((p) => !p.isBot));
 });
 
 test('five people match at once, without bots', async (t) => {

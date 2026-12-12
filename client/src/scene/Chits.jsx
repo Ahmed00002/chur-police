@@ -22,6 +22,8 @@ function Chit({ index, count, target, onPick }) {
     m.position.y = MathUtils.lerp(m.position.y, to[1], k);
     m.position.z = MathUtils.lerp(m.position.z, to[2], k);
     m.rotation.y = mixing ? m.rotation.y + delta * 8 : index * 1.3;
+    // a picked chit goes into its owner's hands
+    m.visible = !target || Math.hypot(m.position.x - to[0], m.position.y - to[1], m.position.z - to[2]) > 0.12;
   });
   return (
     <group ref={ref} position={[0, 2, 0]} onClick={onPick ? (e) => { e.stopPropagation(); onPick(); } : undefined}>
@@ -37,7 +39,7 @@ export default function Chits({ room, myIndex, radius, onPick }) {
   const n = room.players.length;
   return room.chits.map((chit, i) => {
     const owner = room.players.findIndex((p) => p.id === chit.takenBy);
-    const target = owner < 0 ? null : polar(seatAngle(owner, myIndex, n), radius - 0.65, 0.05);
+    const target = owner < 0 ? null : polar(seatAngle(owner, myIndex, n), radius - 0.25, 0.5);
     return (
       <Chit
         key={`${room.round}-${i}`}

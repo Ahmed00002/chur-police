@@ -1,17 +1,12 @@
 // The comedy scene after the police guess. Everything here is a pure function of the
 // time since the result arrived, so animation, camera, bubbles and sound stay together.
 import { escapePath, polar } from './scene/layout.js';
+import { SAY } from './text.js';
+import { sceneMarks, CUFF_AFTER } from '../../shared/scene.js';
+import { voiceWait } from '../../shared/voices.js';
 
 export const RUN_SPEED = 3.8;
 const HIT_GAP = 0.55;
-// First the police run to the one they suspect and put the handcuffs on him.
-export const ARREST = 3.9;
-const CUFF_AT = 1.7;
-
-const MARKS = {
-  caught: { scared: 3.0, rush: 4.9, beat: 6.3, launch: 11.9, down: 13.9, end: 17.5 },
-  escaped: { reveal: 1.3, brag: 2.6, run: 4.7, oh: 7.0, rush: 8.9, beat: 10.3, launch: 15.9, down: 17.9, end: 21.0 },
-};
 
 // `from` skips the silence at the start of a clip, `len` cuts it off.
 const HIT_SOUNDS = [
@@ -21,8 +16,11 @@ const HIT_SOUNDS = [
 ];
 const WORDS = ['ঢিশুম!', 'ঠাস!', 'চটাস!', 'ধুপ!', 'ধামা!', 'পটাশ!', 'ঘুষি!', 'লাত্থি!'];
 
-export function buildShow({ correct }) {
-  const m = Object.fromEntries(Object.entries(correct ? MARKS.caught : MARKS.escaped).map(([k, v]) => [k, v + ARREST]));
+// The timeline comes from shared/scene.js (the server waits for it too). It follows the
+// recorded lines: the police only run after "police daur dise", the cheering starts after
+// "dhora khaise", and nothing is said over anything else.
+export function buildShow({ correct, timedOut }) {
+  const m = sceneMarks({ correct, timedOut });
   const hits = [];
   for (let t = m.beat + 0.7; t < m.launch - 0.2; t += HIT_GAP) {
     const i = hits.length;
@@ -32,43 +30,60 @@ export function buildShow({ correct }) {
 
   const sounds = correct
     ? [
-      { t: ARREST, clip: 'yay', from: 0.1, len: 3.0 },
+      { t: m.cheer, clip: 'yay', from: 0.1, len: 2.6, gain: 0.85 },
       { t: m.scared, clip: 'are-baap-re' },
     ]
     : [
-      { t: ARREST, clip: 'wrong' },
+      { t: m.arrest, clip: 'wrong' },
+      { t: m.arrest + 1.0, clip: 'huh', gain: 0.9 },
       { t: m.reveal, clip: 'suspense', from: 0.22 },
       { t: m.brag, clip: 'alag-level' },
       { t: m.run, clip: 'escape', from: 0.36, len: 1.8 },
       { t: m.oh, clip: 'are-baap-re' },
+      // fahhh is a quiet recording, so it is turned up
+      { t: m.fahhh, clip: 'fahhh', from: 0.15, len: 1.4, gain: 2.5 },
     ];
   sounds.push(
     { t: m.rush, clip: 'chalo', from: 0.18 },
     { t: m.beat, clip: 'abe-sale', gain: 1.2 },
     ...hits.map((h) => ({ t: h.t, ...h.sound })),
     { t: m.launch + 0.15, clip: 'scream', from: 0.75, len: 2.0, gain: 0.8 },
-    { t: m.down, clip: 'maaf', from: 0.18 },
+    { t: m.beat + 2.4, clip: 'rag-korla', from: 0.12, gain: 1.1 },
+    { t: m.sorry, clip: 'maaf', from: 0.18, len: 3.0 },
+    // "tuii chor!" and "ami na sir!"
+    { t: m.cuff, clip: 'vine-boom', gain: 0.75 },
+    { t: m.lead + 2.95, clip: 'bolen-ki', gain: 0.9 },
   );
 
   const arrest = [
-    { from: CUFF_AT, to: 2.9, who: 'police', text: 'তুইই চোর! 👮' },
-    { from: 2.9, to: ARREST, who: 'target', text: 'আমি না স্যার! 😭' },
+    { from: m.cuff, to: m.lead + 2.9, who: 'police', text: 'তুইই চোর! 👮' },
+    { from: m.lead + 2.9, to: m.arrest, who: 'target', text: 'আমি না স্যার! 😭' },
   ];
   const speech = arrest.concat(correct
     ? [
       { from: m.scared, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😱' },
       { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'ধর ব্যাটাকে! 😡' },
-      { from: m.down + 0.2, to: m.end + 3, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
+      { from: m.sorry + 0.2, to: m.sorry + 3.2, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
     ]
     : [
+      { from: m.arrest + 0.15, to: m.reveal, who: 'target', text: 'আমি তো বলেই ছিলাম! 😤' },
       { from: m.brag, to: m.run, who: 'runner', text: 'আমি অন্য লেভেলের চোর! 😎' },
       { from: m.run, to: m.oh, who: 'runner', text: 'টা টা! 👋' },
       { from: m.oh, to: m.rush, who: 'victim', text: 'আরে বাপরে! 😰' },
-      { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'এই পুলিশ, দাঁড়া! 😡' },
-      { from: m.down + 0.2, to: m.end + 3, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
+      { from: m.rush, to: m.beat + 0.7, who: 'mob', text: 'তুই কেন ধরলি না? 😡' },
+      { from: m.sorry + 0.2, to: m.sorry + 3.2, who: 'victim', text: 'ভুল হইছে, মাফ কইরা দেন! 🙏' },
     ]);
 
-  return { correct, marks: m, hits, sounds, speech, end: m.end };
+  // Montu Bhai's subtitle lines, each with its recording
+  const line = (from, key, text) => ({ from, to: from + voiceWait(key) / 1000, text, voice: key });
+  const narration = [
+    line(0, timedOut ? 'noTime' : 'run', timedOut ? SAY.noTime : SAY.run),
+    correct ? line(m.arrest, 'caught', SAY.caught) : null,
+    line(m.last, correct ? 'caughtEnd' : 'wrongEnd', correct ? SAY.caughtEnd : SAY.wrongEnd),
+  ].filter(Boolean);
+  for (const n of narration) sounds.push({ t: n.from, clip: `n-${n.voice}`, gain: 1.15 });
+
+  return { correct, marks: m, hits, sounds, speech, narration, end: m.end };
 }
 
 // Who does what: the one who gets beaten, the one who runs away, and everybody else.
@@ -110,33 +125,31 @@ export function actorAt(show, t, { id, cast, angle, radius, seatOf }) {
   const m = show.marks;
   let [sx, , sz] = polar(angle, radius);
   const seat = [sx, sz];
-  // where the police stand beside the suspect
-  const [ox, , oz] = polar(seatOf(cast.target), radius);
-  const side = Math.hypot(seat[0] - ox, seat[1] - oz) || 1;
-  const stand = [ox + ((seat[0] - ox) / side) * 0.75, oz + ((seat[1] - oz) / side) * 0.75];
+  // where the police stand beside the suspect; they stay there whatever the verdict
+  const [ox, , oz] = cast.target ? polar(seatOf(cast.target), radius) : [0, 0, 0];
+  const stand = standBeside(cast, seatOf, radius);
   const police = id === cast.police;
-  const cuffed = t >= CUFF_AT && t < ARREST;
-  if (police && show.correct) [sx, sz] = stand;
+  const cuffed = t >= m.cuff && t < m.arrest;
+  if (police) [sx, sz] = stand;
   const base = { x: sx, z: sz, y: 0, face: angle + Math.PI, clip: 'Idle', tilt: 0, spin: 0, arms: null, kick: 0, visible: true };
 
-  if (t < ARREST) {
+  if (t < m.arrest) {
     const watch = { ...base, x: seat[0], z: seat[1], face: faceTo(seat[0], seat[1], seatOf(cast.target), radius) };
     if (police) {
-      const u = ease(t / CUFF_AT);
-      return { ...base, x: mix(seat[0], stand[0], u), z: mix(seat[1], stand[1], u), face: Math.atan2(ox - seat[0], oz - seat[1]), clip: u < 1 ? 'Run' : 'Idle', arms: cuffed ? 'point' : null };
+      // stand still while Montu Bhai announces the run, then go
+      const u = ease((t - m.lead) / CUFF_AFTER);
+      return { ...base, x: mix(seat[0], stand[0], u), z: mix(seat[1], stand[1], u), face: Math.atan2(ox - seat[0], oz - seat[1]), clip: u > 0 && u < 1 ? 'Run' : 'Idle', arms: cuffed ? 'point' : null };
     }
     if (id === cast.target) return { ...base, x: seat[0] + (cuffed ? Math.sin(t * 40) * 0.02 : 0), z: seat[1], arms: cuffed ? 'cuffs' : null };
     return watch;
   }
 
-  if (!show.correct && police && t < m.reveal) {
-    const u = ease((t - ARREST) / 1);
-    return { ...base, x: mix(stand[0], seat[0], u), z: mix(stand[1], seat[1], u), clip: u < 1 ? 'Run' : 'Idle', arms: u >= 1 ? 'point' : null, face: u < 1 ? Math.atan2(seat[0] - stand[0], seat[1] - stand[1]) : faceTo(seat[0], seat[1], seatOf(cast.runner), radius) };
-  }
+  // wrong one: the police stay put beside him, cuffs off, until the real thief gets up
+  if (!show.correct && police && t < m.reveal) return { ...base, face: cast.target ? faceTo(sx, sz, seatOf(cast.target), radius) : base.face };
 
   if (id === cast.victim) {
     if (show.correct && t >= m.scared && t < m.beat) return { ...base, x: sx + Math.sin(t * 45) * 0.025, arms: 'cover' };
-    if (!show.correct && t < m.reveal && id === cast.police) return { ...base, arms: 'point', face: faceTo(sx, sz, seatOf(cast.runner), radius) };
+    if (!show.correct && t >= m.reveal && t < m.oh && id === cast.police) return { ...base, arms: t < m.run ? 'point' : null, face: faceTo(sx, sz, seatOf(cast.runner), radius) };
     if (!show.correct && t >= m.oh && t < m.beat) return { ...base, x: sx + Math.sin(t * 45) * 0.025, arms: 'cover' };
     if (t >= m.beat && t < m.launch) {
       const hit = lastHit(show, t);
@@ -154,16 +167,16 @@ export function actorAt(show, t, { id, cast, angle, radius, seatOf }) {
   if (id === cast.runner) {
     if (t < m.run) {
       const gloat = t >= m.brag;
-      return { ...base, y: gloat ? Math.abs(Math.sin((t - m.brag) * 9)) * 0.12 : 0, arms: gloat ? 'wave' : null };
+      return { ...base, y: gloat ? Math.abs(Math.sin((t - m.brag) * 9)) * 0.12 : 0, arms: gloat ? 'wave' : null, glasses: t >= m.reveal + 0.6 };
     }
     const spot = alongPath(escapePath(angle, radius), (t - m.run) * RUN_SPEED);
-    return spot ? { ...base, ...spot, clip: 'Run' } : { ...base, visible: false };
+    return spot ? { ...base, ...spot, clip: 'Run', glasses: true } : { ...base, visible: false };
   }
 
   // the mob
   const i = cast.mob.indexOf(id);
   const n = cast.mob.length;
-  const [vx, , vz] = polar(seatOf(cast.victim), radius);
+  const [vx, vz] = cast.victim === cast.police ? standBeside(cast, seatOf, radius) : [polar(seatOf(cast.victim), radius)[0], polar(seatOf(cast.victim), radius)[2]];
   // leave a gap on the side the camera looks from
   const toCenter = Math.atan2(-vx, -vz);
   const slot = toCenter + Math.PI * 0.3 + (Math.PI * 1.4 * i) / Math.max(1, n - 1);
@@ -173,7 +186,11 @@ export function actorAt(show, t, { id, cast, angle, radius, seatOf }) {
   const toVictim = Math.atan2(vx - tx, vz - tz);
 
   if (t < m.rush) {
-    if (show.correct) return { ...base, clip: t < m.scared ? 'Jump' : 'Idle', y: t < m.scared ? Math.abs(Math.sin(t * 6.5 + i)) * 0.35 : 0, face: t >= m.scared ? faceTo(sx, sz, seatOf(cast.victim), radius) : base.face };
+    if (show.correct) {
+      // they jump for joy once Montu Bhai has said "dhora khaise"
+      const joy = t >= m.cheer && t < m.scared;
+      return { ...base, clip: joy ? 'Jump' : 'Idle', y: joy ? Math.abs(Math.sin(t * 6.5 + i)) * 0.35 : 0, face: t >= m.scared ? faceTo(sx, sz, seatOf(cast.victim), radius) : base.face };
+    }
     if (id === cast.police && t < m.reveal) return { ...base, arms: 'point', face: faceTo(sx, sz, seatOf(cast.runner), radius) };
     return { ...base, face: t >= m.reveal && cast.runner ? faceTo(sx, sz, seatOf(cast.runner), radius) : base.face };
   }
@@ -192,6 +209,15 @@ export function actorAt(show, t, { id, cast, angle, radius, seatOf }) {
   return { ...here, x: tx + Math.sin(slot) * 0.35 * u, z: tz + Math.cos(slot) * 0.35 * u, clip: t < m.down + 0.5 ? 'Idle' : 'Clapping' };
 }
 
+// The spot beside the suspect where the police stand after running over.
+function standBeside(cast, seatOf, radius) {
+  const [px, , pz] = polar(seatOf(cast.police), radius);
+  if (!cast.target) return [px, pz];
+  const [ox, , oz] = polar(seatOf(cast.target), radius);
+  const side = Math.hypot(px - ox, pz - oz) || 1;
+  return [ox + ((px - ox) / side) * 0.75, oz + ((pz - oz) / side) * 0.75];
+}
+
 function faceTo(x, z, targetAngle, radius) {
   const [tx, , tz] = polar(targetAngle, radius);
   return Math.atan2(tx - x, tz - z);
@@ -200,8 +226,9 @@ function faceTo(x, z, targetAngle, radius) {
 // What the camera looks at.
 export function shotAt(show, t, cast) {
   const m = show.marks;
-  if (t < CUFF_AT) return { type: 'follow', id: cast.police };
-  if (t < ARREST) return { type: 'face', id: cast.target };
+  if (t < m.lead) return { type: 'face', id: cast.police };
+  if (t < m.cuff) return { type: 'follow', id: cast.police };
+  if (t < m.arrest) return { type: 'face', id: cast.target };
   if (t >= m.end) return { type: 'wide' };
   if (t >= m.rush) return { type: 'brawl', id: cast.victim };
   if (show.correct) return t < m.scared ? { type: 'wide' } : { type: 'face', id: cast.victim };

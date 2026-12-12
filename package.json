@@ -10,9 +10,11 @@
     "dev": "concurrently -k \"node --watch server/index.js\" \"vite --host\"",
     "build": "vite build",
     "start": "node server/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "voices": "node scripts/voices.js"
   },
   "dependencies": {
+    "@fontsource/galada": "^5.3.1",
     "@fontsource/hind-siliguri": "^5.3.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",

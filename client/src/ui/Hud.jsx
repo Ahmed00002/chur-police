@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { MIN_PLAYERS, MAX_PLAYERS, POINTS, POLICE_SECONDS } from '../../../shared/rules.js';
-import { ARREST } from '../show.js';
 import { send, leave, findMatch, showTime, skipShow, useGame } from '../store.js';
 import { ROLE, num } from '../text.js';
 import Tools from './Tools.jsx';
@@ -113,12 +112,14 @@ function Lobby({ room, isHost }) {
 
 function Pick({ room, me }) {
   if (me.picked) return <p className="hint">বাকিরা চিট তুলছে…</p>;
+  // the chits stay shut while Montu Bhai says "chit tolo"
+  const wait = room.waitMs > 0;
   return (
     <>
-      <p className="hint">উঠানের একটা চিটে চাপ দিন</p>
+      <p className="hint">{wait ? 'মন্টু ভাই কী বলে শোনো…' : 'উঠানের একটা চিটে চাপ দিন'}</p>
       <div className="row">
         {room.chits.map((c, i) => (
-          <button key={i} className="chip paper" data-chit={i} disabled={!!c.takenBy} onClick={() => send('chit:pick', { chit: i })}>{num(i + 1)}</button>
+          <button key={i} className="chip paper" data-chit={i} disabled={!!c.takenBy || wait} onClick={() => send('chit:pick', { chit: i })}>{num(i + 1)}</button>
         ))}
       </div>
     </>
@@ -126,10 +127,12 @@ function Pick({ room, me }) {
 }
 
 function Reveal({ room }) {
-  const { you, revealStep } = room;
-  return you.role === revealStep && !you.revealed
-    ? <button className="btn big pulse" onClick={() => send('role:reveal')}>আমি {ROLE[revealStep]}, দেখাই</button>
-    : <p className="hint">অপেক্ষা করুন…</p>;
+  const { you, revealStep, waitMs } = room;
+  if (you.role !== revealStep || you.revealed) return <p className="hint">অপেক্ষা করুন…</p>;
+  // someone else is still standing up; the server tells us when it is over
+  return waitMs > 0
+    ? <button className="btn big" disabled>একটু দাঁড়াও…</button>
+    : <button className="btn big pulse" onClick={() => send('role:reveal')}>আমি {ROLE[revealStep]}, দেখাই</button>;
 }
 
 function Guess({ room }) {
@@ -137,9 +140,9 @@ function Guess({ room }) {
   if (room.you.role !== 'police') return <p className="hint">চোর কে: {suspects.map((p) => p.name).join(' নাকি ')}?</p>;
   return (
     <>
-      <p className="hint">চোর কে? আলোয় থাকা একজনকে ধরুন</p>
+      <p className="hint">{room.waitMs > 0 ? 'মন্টু ভাই কী বলে শোনো…' : 'চোর কে? আলোয় থাকা একজনকে ধরুন'}</p>
       <div className="row">
-        {suspects.map((p) => <button key={p.id} className="btn red big" data-suspect={p.id} onClick={() => send('police:guess', { targetId: p.id })}>{p.name}</button>)}
+        {suspects.map((p) => <button key={p.id} className="btn red big" data-suspect={p.id} disabled={room.waitMs > 0} onClick={() => send('police:guess', { targetId: p.id })}>{p.name}</button>)}
       </div>
     </>
   );
@@ -173,8 +176,14 @@ function NextRound({ last }) {
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
-  const s = num(Math.max(0, Math.ceil((deadline - now) / 1000)));
-  return <span className="hint">{last ? `চূড়ান্ত ফল ${s} সেকেন্ডে` : `পরের রাউন্ড ${s} সেকেন্ডে`}</span>;
+  const left = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const s = num(left);
+  return (
+    <>
+      <span className="hint">{last ? `চূড়ান্ত ফল ${s} সেকেন্ডে` : `আরো এক রাউন্ড? ${s} সেকেন্ডে`}</span>
+      {left > 0 && left <= 3 && <div className="countdown" key={left}>{s}</div>}
+    </>
+  );
 }
 
 function Result({ room, isHost }) {
@@ -190,16 +199,16 @@ function Result({ room, isHost }) {
   }, [show]);
   const waiting = players.some((p) => !p.connected);
   const [playing, setPlaying] = useState(() => !!show && showTime() < show.end);
-  const [arrest, setArrest] = useState(() => !!show && showTime() < ARREST);
+  const [arrest, setArrest] = useState(() => !!show && showTime() < show.marks.arrest);
   useEffect(() => {
-    const id = setInterval(() => { setPlaying(!!show && showTime() < show.end); setArrest(!!show && showTime() < ARREST); }, 250);
+    const id = setInterval(() => { setPlaying(!!show && showTime() < show.end); setArrest(!!show && showTime() < show.marks.arrest); }, 250);
     return () => clearInterval(id);
   }, [show]);
   const verdict = result.correct ? 'চোর ধরা পড়েছে!' : result.timedOut ? 'সময় শেষ, চোর পালিয়েছে!' : 'ভুল! চোর পালিয়েছে!';
   return (
     <>
       {!playing && <div className={`verdict ${result.correct ? 'good' : 'bad'}`}>{verdict}</div>}
-      {playing && arrest && <div className="banner arrest">পুলিশ ধরল {players.find((p) => p.id === result.targetId)?.name}-কে!</div>}
+      {playing && arrest && <div className="banner arrest">{result.timedOut ? 'সময় শেষ! পুলিশ কাউকে ধরতে পারেনি' : `পুলিশ ধরল ${players.find((p) => p.id === result.targetId)?.name}-কে!`}</div>}
       {playing && <button className="btn skip" onClick={() => { skipShow(); setBoard(true); }}>এড়িয়ে যান ⏭</button>}
       {board && (
         <div className="modal clear">
@@ -214,7 +223,7 @@ function Result({ room, isHost }) {
         {room.isPublic && <NextRound last={room.round >= room.maxRounds} />}
         {isHost && (
           <>
-            <button className="btn green" disabled={players.length < MIN_PLAYERS || waiting} onClick={() => send('game:start')}>পরের রাউন্ড</button>
+            <button className="btn green" disabled={players.length < MIN_PLAYERS || waiting} onClick={() => send('game:start')}>আরো এক রাউন্ড?</button>
             <button className="btn red" onClick={() => send('game:end')}>খেলা শেষ</button>
           </>
         )}
@@ -231,6 +240,13 @@ function Final({ room, me, isHost }) {
     findMatch(me.name);
   };
   const best = Math.max(...room.players.map((p) => p.total));
+  // the champions' line-up plays first; the score board follows
+  const [board, setBoard] = useState(false);
+  useEffect(() => {
+    const id = setTimeout(() => setBoard(true), 7500);
+    return () => clearTimeout(id);
+  }, []);
+  if (!board) return <button className="btn blue" onClick={() => setBoard(true)}>স্কোর দেখুন</button>;
   return (
     <div className="modal">
       <div className="board">

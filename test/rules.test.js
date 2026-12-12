@@ -115,7 +115,8 @@ test('timers: auto pick, auto reveal, police timeout counts as wrong', async () 
   const room = makeRoom(5);
   room.setPoliceSeconds(room.hostId, 15);
   room.start(room.hostId);
-  await sleep(250);
+  // the whole chain takes about 190 ms; under load timers can run late, so wait for it
+  for (let waited = 0; room.phase !== 'result' && waited < 2000; waited += 10) await sleep(10);
   assert.equal(room.phase, 'result');
   assert.equal(room.result.timedOut, true);
   assert.equal(by(room, 'chur').total, 500);
@@ -161,4 +162,94 @@ test('end game and play again', () => {
   assert.ok(room.endGame(room.hostId).ok);
   assert.ok(room.again(room.hostId).ok);
   assert.ok(room.players.every((p) => p.total === 0));
+});
+
+test('one reveal at a time: nobody stands up until the previous moment is over', async () => {
+  const gaps = { ...T, revealMs: 5000, pickGapMs: 30, revealGapMs: { daroga: 80, citizen: 80, police: 80 } };
+  const room = makeRoom(6, gaps);
+  room.start(room.hostId);
+  room.players.forEach((p, i) => room.pick(p.id, i));
+  // a short breath after the last chit before anyone stands up
+  assert.equal(room.phase, 'pick');
+  await sleep(60);
+  assert.equal(room.revealStep, 'daroga');
+  assert.ok(room.reveal(by(room, 'daroga').id).ok);
+  // the citizens wait for the daroga's moment, and the clients are told how long
+  assert.equal(room.revealStep, 'daroga');
+  assert.ok(room.view(room.hostId).waitMs > 0);
+  await sleep(120);
+  assert.equal(room.revealStep, 'citizen');
+  const [c1, c2] = room.byRole('citizen');
+  assert.ok(room.reveal(c1.id).ok);
+  assert.equal(room.reveal(c2.id).error, 'WAIT');
+  await sleep(120);
+  assert.ok(room.reveal(c2.id).ok);
+  await sleep(120);
+  assert.ok(room.reveal(by(room, 'police').id).ok);
+  // the police's turn starts only after the police's own moment
+  assert.equal(room.phase, 'reveal');
+  await sleep(120);
+  assert.equal(room.phase, 'guess');
+  room.dispose();
+});
+
+test('when the reveal time runs out the rest stand up one by one', async () => {
+  const room = makeRoom(6, { ...T, revealMs: 20, revealGapMs: { daroga: 50, citizen: 50, police: 50 } });
+  room.start(room.hostId);
+  room.players.forEach((p, i) => room.pick(p.id, i));
+  await sleep(40);
+  // the daroga was stood up by the timer; the citizens are not all up at once
+  assert.equal(by(room, 'daroga').revealed, true);
+  await sleep(60);
+  const up = room.byRole('citizen').filter((p) => p.revealed).length;
+  assert.ok(up < 2, `citizens up together: ${up}`);
+  for (let waited = 0; room.phase !== 'guess' && waited < 2000; waited += 10) await sleep(10);
+  assert.equal(room.phase, 'guess');
+  room.dispose();
+});
+
+test('nobody stands up while the narrator is still calling the step', async () => {
+  const room = makeRoom(5, { ...T, revealMs: 5000, revealIntroMs: { daroga: 60, police: 60 } });
+  room.start(room.hostId);
+  room.players.forEach((p, i) => room.pick(p.id, i));
+  assert.equal(room.revealStep, 'daroga');
+  assert.equal(room.reveal(by(room, 'daroga').id).error, 'WAIT');
+  await sleep(90);
+  assert.ok(room.reveal(by(room, 'daroga').id).ok);
+  room.dispose();
+});
+
+test('chits stay shut while the narrator says "chit tolo", and the police wait for their line', async () => {
+  const room = makeRoom(5, { ...T, pickIntroMs: { first: 60, other: 60 }, guessIntroMs: 60 });
+  room.start(room.hostId);
+  assert.equal(room.pick(room.players[0].id, 0).error, 'WAIT');
+  await sleep(90);
+  room.players.forEach((p, i) => assert.ok(room.pick(p.id, i).ok));
+  for (const role of ['daroga', 'citizen', 'police']) for (const p of room.byRole(role)) room.reveal(p.id);
+  assert.equal(room.phase, 'guess');
+  assert.equal(room.guess(by(room, 'police').id, by(room, 'chur').id).error, 'WAIT');
+  await sleep(90);
+  assert.ok(room.guess(by(room, 'police').id, by(room, 'chur').id).ok);
+  room.dispose();
+});
+
+test('a public result lasts as long as its scene and the score line', async () => {
+  const { resultMs, sceneMarks } = await import('../shared/scene.js');
+  for (const result of [{ correct: true, timedOut: false }, { correct: false, timedOut: false }, { correct: false, timedOut: true }]) {
+    assert.ok(resultMs(result) > sceneMarks(result).end * 1000 + 2000);
+  }
+});
+
+test('every narrator line has a recording, and shared/voices.js matches the files (run npm run voices)', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { mp3Ms } = await import('../scripts/voices.js');
+  const { VOICE_MS } = await import('../shared/voices.js');
+  const dir = new URL('../client/public/sounds/', import.meta.url);
+  const src = readFileSync(new URL('../client/src/sound.js', import.meta.url), 'utf8');
+  const keys = [...src.match(/export const VOICES = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith('.mp3.mp3')), []);
+  for (const key of keys) {
+    const ms = mp3Ms(readFileSync(new URL(`n-${key}.mp3`, dir)));
+    assert.ok(Math.abs((VOICE_MS[key] ?? -1e9) - ms) < 30, `n-${key}.mp3 is ${ms} ms but shared/voices.js says ${VOICE_MS[key]}`);
+  }
 });

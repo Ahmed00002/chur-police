@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { io } from 'socket.io-client';
 import { ERRORS } from './text.js';
 import { buildShow } from './show.js';
+import { voiceLeftMs } from './story.js';
 import { PUBLIC_PLAYERS } from '../../shared/rules.js';
 
 const KEY = 'chor-police-seat';
@@ -34,7 +35,7 @@ export async function send(event, data = {}) {
 
 // Public matchmaking. The queue screen is shown from the first tap.
 export async function findMatch(name) {
-  useGame.setState({ queue: { names: [name], size: PUBLIC_PLAYERS, since: Date.now() }, error: null });
+  useGame.setState({ queue: { names: [name], size: PUBLIC_PLAYERS, since: Date.now(), me: name }, error: null });
   const res = await send('match:find', { name });
   if (!res.ok) useGame.setState({ queue: null });
 }
@@ -81,7 +82,8 @@ socket.on('room:state', (room) => {
     // the scene plays once; after a reload or a reconnect it is already over
     scene = before?.phase === 'result' && show
       ? { show, showAt }
-      : { show: buildShow(room.result), showAt: before && before.phase !== 'result' ? performance.now() : -1e9 };
+      // the scene starts once Montu Bhai has finished whatever he was saying
+      : { show: buildShow(room.result), showAt: before && before.phase !== 'result' ? performance.now() + voiceLeftMs() : -1e9 };
   }
   useGame.setState({ room, ...scene, deadline: room.msLeft === null ? null : Date.now() + room.msLeft });
 });

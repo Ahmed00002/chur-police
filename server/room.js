@@ -2,11 +2,26 @@ import { randomUUID, randomInt } from 'node:crypto';
 import { MIN_PLAYERS, MAX_PLAYERS, POLICE_SECONDS, REVEAL_ORDER, PUBLIC_ROUNDS, PUBLIC_POLICE_SECONDS } from '../shared/rules.js';
 import { botName } from './bots.js';
 import { dealRoles, pointsFor } from './game.js';
+import { voiceWait } from '../shared/voices.js';
+import { resultMs } from '../shared/scene.js';
 
 export const TIMINGS = {
   pickMs: 15000, revealMs: 10000, graceMs: 60000, secondMs: 1000,
-  // public matches
-  fillMs: 15000, resultMs: 30000, publicGraceMs: 20000, botMinMs: 1500, botMaxMs: 6000,
+  // Nobody acts while Montu Bhai is talking. The waits follow his recorded lines
+  // (shared/voices.js, made by `npm run voices`), so a longer recording waits longer.
+  // chits stay shut until "chit tolo" is over (in round 1 also "gorib-era bhalo acho" and "pura mohalla hajir")
+  pickIntroMs: { first: 1400 + voiceWait('allHere') + voiceWait('pick') + 600, other: voiceWait('pick') },
+  // nobody stands up while a step is being called ("Daroga shahab, uthun!")
+  revealIntroMs: { daroga: voiceWait('revealDaroga'), citizen: 800, police: voiceWait('revealPolice') },
+  // after someone shows who they are, nobody else may until their moment (voice, sound, camera) is over
+  revealGapMs: { daroga: voiceWait('darogaUp') + 2600, citizen: 2600, police: 3200 },
+  // the police can only catch someone after the alarm and "police shahab, chokh kholen..."
+  guessIntroMs: 800 + voiceWait('guess'),
+  // a breath between the last chit picked and the first one standing up
+  // (long enough for "taratari!" to finish if the last chit is picked while it is said)
+  pickGapMs: Math.max(1800, voiceWait('pickHurry')),
+  // public matches; resultMs null = as long as the scene, the score line and a countdown
+  fillMs: 15000, resultMs: null, publicGraceMs: 20000, botMinMs: 1500, botMaxMs: 6000,
 };
 
 const fail = (error) => ({ ok: false, error });
@@ -33,11 +48,15 @@ export class Room {
     this.notice = null;
     this.timer = null;
     this.deadline = null;
+    this.lockTimer = null;
     this.resetRound();
   }
 
   resetRound() {
     clearTimeout(this.timer);
+    clearTimeout(this.lockTimer);
+    this.waitUntil = 0;
+    this.stepOver = false;
     this.clearBotTimers();
     this.timer = null;
     this.deadline = null;
@@ -128,6 +147,7 @@ export class Room {
 
   dispose() {
     clearTimeout(this.timer);
+    clearTimeout(this.lockTimer);
     this.clearBotTimers();
     for (const p of this.players) clearTimeout(p.graceTimer);
   }
@@ -156,8 +176,10 @@ export class Room {
     this.round += 1;
     this.phase = 'pick';
     this.chits = dealRoles(this.players.length).map((role) => ({ role, takenBy: null }));
-    this.setTimer(this.timings.pickMs, () => this.autoPick());
-    this.wakeBots();
+    const intro = this.timings.pickIntroMs?.[this.round === 1 ? 'first' : 'other'] ?? 0;
+    this.setTimer(intro + this.timings.pickMs, () => this.autoPick());
+    if (intro) this.hold(intro, () => this.wakeBots());
+    else this.wakeBots();
   }
 
   endGame(id) {
@@ -183,11 +205,12 @@ export class Room {
     const p = this.player(id);
     if (this.phase !== 'pick' || !p) return fail('WRONG_PHASE');
     if (p.chit !== null) return fail('ALREADY_PICKED');
+    if (this.waiting()) return fail('WAIT');
     const chit = Number.isInteger(index) ? this.chits[index] : undefined;
     if (!chit) return fail('BAD_VALUE');
     if (chit.takenBy) return fail('CHIT_TAKEN');
     this.give(p, index);
-    if (this.players.every((x) => x.chit !== null)) this.startReveal(0);
+    if (this.players.every((x) => x.chit !== null)) this.afterPicks();
     return OK;
   }
 
@@ -202,26 +225,65 @@ export class Room {
     for (const p of this.players) {
       if (p.chit === null) this.give(p, free.splice(randomInt(free.length), 1)[0]);
     }
-    this.startReveal(0);
+    this.afterPicks();
+  }
+
+  afterPicks() {
+    const gap = this.timings.pickGapMs ?? 0;
+    if (!gap) return this.startReveal(0);
+    this.setTimer(gap, () => this.startReveal(0));
   }
 
   startReveal(step) {
     this.phase = 'reveal';
     this.revealStep = REVEAL_ORDER[step];
-    this.setTimer(this.timings.revealMs, () => {
-      for (const p of this.byRole(this.revealStep)) p.revealed = true;
-      this.advanceReveal();
+    this.stepOver = false;
+    const intro = this.timings.revealIntroMs?.[this.revealStep] ?? 0;
+    // time's up: the rest stand up one by one, each still getting their moment
+    this.setTimer(intro + this.timings.revealMs, () => {
+      this.stepOver = true;
+      if (!this.waiting()) this.afterShowOff();
     });
-    this.wakeBots();
+    if (intro) this.hold(intro, () => this.wakeBots());
+    else this.wakeBots();
   }
+
+  // Nobody can pick, show who they are or catch anyone for `ms` (Montu Bhai is talking,
+  // or someone's moment is playing); then `then` runs.
+  hold(ms, then) {
+    this.waitUntil = Date.now() + ms;
+    clearTimeout(this.lockTimer);
+    this.lockTimer = setTimeout(() => {
+      this.waitUntil = 0;
+      then();
+      this.onChange();
+    }, ms);
+  }
+
+  waiting() { return this.waitUntil > Date.now(); }
 
   reveal(id) {
     const p = this.player(id);
     if (this.phase !== 'reveal' || !p) return fail('WRONG_PHASE');
     if (p.role !== this.revealStep || p.revealed) return fail('NOT_YOUR_TURN');
-    p.revealed = true;
-    if (this.byRole(this.revealStep).every((x) => x.revealed)) this.advanceReveal();
+    if (this.waiting()) return fail('WAIT');
+    this.showOff(p);
     return OK;
+  }
+
+  // One person stands up; until their moment is over nobody else can.
+  showOff(p) {
+    p.revealed = true;
+    const gap = this.timings.revealGapMs?.[p.role] ?? 0;
+    if (!gap) return this.afterShowOff();
+    this.hold(gap, () => this.afterShowOff());
+  }
+
+  afterShowOff() {
+    const next = this.byRole(this.revealStep).find((x) => !x.revealed);
+    if (!next) return this.advanceReveal();
+    if (this.stepOver) return this.showOff(next);
+    this.wakeBots();
   }
 
   advanceReveal() {
@@ -229,13 +291,17 @@ export class Room {
     if (next < REVEAL_ORDER.length) return this.startReveal(next);
     this.revealStep = null;
     this.phase = 'guess';
-    this.setTimer(this.policeSeconds * this.timings.secondMs, () => this.finish(null));
-    this.wakeBots();
+    const intro = this.timings.guessIntroMs ?? 0;
+    // the police's seconds start once Montu Bhai has finished
+    this.setTimer(intro + this.policeSeconds * this.timings.secondMs, () => this.finish(null));
+    if (intro) this.hold(intro, () => this.wakeBots());
+    else this.wakeBots();
   }
 
   guess(id, targetId) {
     const p = this.player(id);
     if (this.phase !== 'guess' || p?.role !== 'police') return fail('NOT_YOUR_TURN');
+    if (this.waiting()) return fail('WAIT');
     const target = this.player(targetId);
     if (!target || (target.role !== 'chur' && target.role !== 'dakait')) return fail('BAD_VALUE');
     this.finish(target);
@@ -256,7 +322,7 @@ export class Room {
     this.phase = 'result';
     // nobody hosts a public match, so it moves on by itself
     if (this.isPublic) {
-      this.setTimer(this.timings.resultMs, () => {
+      this.setTimer(this.timings.resultMs ?? resultMs(this.result), () => {
         if (this.round < PUBLIC_ROUNDS) return this.startRound();
         this.resetRound();
         this.phase = 'final';
@@ -265,8 +331,8 @@ export class Room {
   }
 
   // ---- bots (public matches only) ----
-  addBot() {
-    const res = this.join(botName(this.players));
+  addBot(name = botName(this.players)) {
+    const res = this.join(name);
     if (res.ok) res.player.isBot = true;
     return res;
   }
@@ -316,6 +382,7 @@ export class Room {
       this.botLater(min, max * 0.6, () => this.reveal(p.id));
     } else if (this.phase === 'guess' && p.role === 'police') {
       const limit = this.policeSeconds * secondMs * 0.75;
+      // bots are woken after Montu Bhai's line, then think a little
       this.botLater(Math.min(min * 2, limit), Math.min(max * 1.5, limit), () => {
         const suspects = this.players.filter((x) => !x.revealed && x.id !== p.id);
         return this.guess(p.id, suspects[randomInt(suspects.length || 1)]?.id);
@@ -337,6 +404,8 @@ export class Room {
       policeSeconds: this.policeSeconds,
       revealStep: this.revealStep,
       msLeft: this.deadline ? Math.max(0, this.deadline - Date.now()) : null,
+      // how long everyone must still wait for Montu Bhai or someone's moment
+      waitMs: Math.max(0, this.waitUntil - Date.now()),
       notice: this.notice,
       result: this.result,
       chits: this.chits.map((c) => ({ takenBy: c.takenBy })),

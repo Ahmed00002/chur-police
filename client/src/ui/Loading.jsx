@@ -1,5 +1,6 @@
 import { useProgress } from '@react-three/drei';
 import { useEffect, useState } from 'react';
+import { LOADING_TIP } from '../text.js';
 
 export default function Loading() {
   const { active, progress, loaded } = useProgress();
@@ -15,6 +16,7 @@ export default function Loading() {
     <div className="loading">
       <h1 className="logo">চোর <span>পুলিশ</span></h1>
       <div className="bar"><i style={{ width: `${progress}%` }} /></div>
+      <p className="tip">{LOADING_TIP}</p>
     </div>
   );
 }

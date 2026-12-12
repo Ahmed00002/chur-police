@@ -1,11 +1,11 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useGLTF } from '@react-three/drei';
 import { Box3, DoubleSide, Object3D, Color, Vector2 } from 'three';
-import { bamboo, mud, straw, tin, wood } from './textures.js';
+import { bamboo, mud, plaster, straw, tin, wood } from './textures.js';
 
 const NATURAL = { leafsGreen: '#4c7a2c', leafsDark: '#355e27', leafsFall: '#8a8b30', grass: '#5c8a30', woodBark: '#6b4a30', woodBarkDark: '#533826' };
 
-const Tex = ({ map, color = '#fff', ...rest }) => <meshStandardMaterial map={map} color={color} roughness={0.95} {...rest} />;
+const Tex = ({ map, color = '#fff', bump = 1, ...rest }) => <meshStandardMaterial map={map} bumpMap={map} bumpScale={bump} color={color} roughness={0.95} {...rest} />;
 const Plain = ({ c, ...rest }) => <meshStandardMaterial color={c} roughness={0.9} {...rest} />;
 
 // A downloaded model scaled to a wanted height, standing on the ground.
@@ -49,7 +49,7 @@ export function House({ position, rotation = 0, width = 3.6, wall = '#fff' }) {
   return (
     <group position={position} rotation={[0, rotation, 0]}>
       <Box size={[width + 0.5, 0.3, d + 1.3]} position={[0, 0.15, 0.35]}><Tex map={mud()} color="#c9b29a" /></Box>
-      <Box size={[width, 1.7, d]} position={[0, 1.15, 0]}><Tex map={mud()} color={wall} /></Box>
+      <Box size={[width, 1.7, d]} position={[0, 1.15, 0]}><Tex map={plaster()} color={wall} bump={2} /></Box>
       {[-1, 1].map((side) => (
         <Box key={side} size={[width + 0.5, 0.06, slope]} position={[0, 2.0 + (Math.sin(pitch) * slope) / 2, (side * Math.cos(pitch) * slope) / 2]} rotation={[side * pitch, 0, 0]}>
           <Tex map={tin()} metalness={0.35} roughness={0.55} />
@@ -64,7 +64,7 @@ export function House({ position, rotation = 0, width = 3.6, wall = '#fff' }) {
       <Box size={[0.7, 1.25, 0.06]} position={[0, 0.93, d / 2 + 0.02]}><Tex map={wood()} /></Box>
       {[-1, 1].map((side) => (
         <group key={side} position={[side * width * 0.3, 1.25, d / 2 + 0.02]}>
-          <Box size={[0.6, 0.55, 0.05]}><Plain c="#2b1a0e" emissive="#ffae52" emissiveIntensity={0.25} /></Box>
+          <Box size={[0.6, 0.55, 0.05]}><Plain c="#2b1a0e" emissive="#ffa040" emissiveIntensity={1.1} /></Box>
           {[-0.15, 0, 0.15].map((x) => <Box key={x} size={[0.04, 0.55, 0.08]} position={[x, 0, 0]}><Tex map={wood()} /></Box>)}
         </group>
       ))}

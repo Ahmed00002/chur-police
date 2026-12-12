@@ -6,7 +6,7 @@ import { createApp } from '../server/app.js';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 test('five sockets play a round; roles stay private; reload keeps seat', async (t) => {
-  const app = createApp({ timings: { pickMs: 5000, revealMs: 5000, graceMs: 5000, secondMs: 1000 } });
+  const app = createApp({ timings: { pickMs: 5000, revealMs: 5000, graceMs: 5000, secondMs: 1000, pickGapMs: 0, revealGapMs: {}, revealIntroMs: {}, pickIntroMs: {}, guessIntroMs: 0 } });
   await new Promise((r) => app.http.listen(0, r));
   const url = `http://localhost:${app.http.address().port}`;
   const clients = [];

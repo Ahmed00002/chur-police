@@ -49,13 +49,16 @@ export default function Home() {
         </label>
         <Tools />
       </header>
-      <h1 className="logo">চোর <span>পুলিশ</span></h1>
+      <div className="title">
+        <h1 className="logo">চোর <span>পুলিশ</span></h1>
+        <p className="tagline">সন্ধ্যা নামলেই উঠানে, চিট আর হাসির খেলা</p>
+      </div>
 
       <div className="home-bottom">
         {error && !panel && <p className="error" role="alert">{error}</p>}
         <div className="home-actions">
           <button className="btn blue" onClick={() => { useGame.setState({ error: null }); setPanel(true); }}>🔒 প্রাইভেট রুম</button>
-          <button className="start" disabled={busy} onClick={() => run(() => findMatch(name.trim()))}>
+          <button className="start chit-paper" disabled={busy} onClick={() => run(() => findMatch(name.trim()))}>
             <b>শুরু করুন</b>
             <span>অনলাইন ম্যাচ · {num(5)} জন · {num(5)} রাউন্ড</span>
           </button>

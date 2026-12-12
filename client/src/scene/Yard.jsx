@@ -1,16 +1,19 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { BackSide, CanvasTexture, Color } from 'three';
-import { earth, grass, woven } from './textures.js';
+import { AdditiveBlending, BackSide, CanvasTexture, Color, Vector3 } from 'three';
+import { earth, glow, grass, woven } from './textures.js';
 import { Banana, ClothesLine, Fence, GrassTufts, Haystack, House, Model, Pot, TubeWell } from './Props.jsx';
 import { polar } from './layout.js';
 
-const HAZE = '#e8b98a';
+// Sondhya: the sun has just gone down behind the trees.
+const HAZE = '#c98d72';
 
 const SKY_VERTEX = `
   varying float h;
+  varying vec3 vDir;
   void main() {
-    h = normalize(position).y;
+    vDir = normalize(position);
+    h = vDir.y;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -18,16 +21,28 @@ const SKY_FRAGMENT = `
   uniform vec3 top;
   uniform vec3 mid;
   uniform vec3 low;
+  uniform vec3 sun;
   varying float h;
+  varying vec3 vDir;
+  float hash(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 45.164))) * 43758.5453); }
   void main() {
-    gl_FragColor = vec4(mix(mix(low, mid, smoothstep(0.0, 0.18, h)), top, smoothstep(0.15, 0.7, h)), 1.0);
+    vec3 c = mix(mix(low, mid, smoothstep(0.0, 0.22, h)), top, smoothstep(0.12, 0.75, h));
+    // the glow where the sun went down
+    float s = max(dot(vDir, sun), 0.0);
+    c += vec3(1.0, 0.55, 0.25) * (pow(s, 6.0) * 0.45 + pow(s, 60.0) * 0.6) * (1.0 - smoothstep(0.0, 0.35, h));
+    // the first stars
+    vec3 cell = floor(vDir * 260.0);
+    float star = step(0.9975, hash(cell)) * smoothstep(0.3, 0.75, h);
+    c += vec3(star * (0.6 + 0.4 * hash(cell + 1.0)));
+    gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
   }
 `;
 
 function Sky() {
   const uniforms = useMemo(() => ({
-    top: { value: new Color('#4f7fb8') }, mid: { value: new Color('#a9c4d8') }, low: { value: new Color(HAZE) },
+    top: { value: new Color('#27345f') }, mid: { value: new Color('#b5706f') }, low: { value: new Color('#f0a466') },
+    sun: { value: new Vector3(-0.55, 0.02, -0.83).normalize() },
   }), []);
   return (
     <mesh>
@@ -66,9 +81,12 @@ function useEdgeMask() {
 
 function Lantern() {
   const light = useRef();
+  const halo = useRef();
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    if (light.current) light.current.intensity = 2.5 + Math.sin(t * 11) * 0.25 + Math.sin(t * 23) * 0.2;
+    const flicker = 1 + Math.sin(t * 11) * 0.08 + Math.sin(t * 23) * 0.06;
+    if (light.current) light.current.intensity = 6 * flicker;
+    if (halo.current) halo.current.scale.setScalar(0.9 * flicker);
   });
   const metal = <meshStandardMaterial color="#3d3a36" metalness={0.7} roughness={0.4} />;
   return (
@@ -77,7 +95,10 @@ function Lantern() {
       <mesh position={[0, 0.28, 0]}><sphereGeometry args={[0.12, 14, 12]} /><meshStandardMaterial color="#ffe3a3" emissive="#ffab33" emissiveIntensity={1.6} transparent opacity={0.92} /></mesh>
       <mesh castShadow position={[0, 0.43, 0]}><cylinderGeometry args={[0.05, 0.11, 0.09, 12]} />{metal}</mesh>
       <mesh position={[0, 0.5, 0]}><torusGeometry args={[0.09, 0.01, 6, 16]} />{metal}</mesh>
-      <pointLight ref={light} position={[0, 0.45, 0]} color="#ffb04a" distance={5} decay={1.5} />
+      <pointLight ref={light} position={[0, 0.45, 0]} color="#ffb04a" distance={7} decay={1.4} />
+      <sprite ref={halo} position={[0, 0.3, 0]}>
+        <spriteMaterial map={glow()} color="#ffb347" transparent opacity={0.75} depthWrite={false} blending={AdditiveBlending} />
+      </sprite>
     </group>
   );
 }
@@ -91,9 +112,11 @@ export default function Yard({ radius }) {
     <group>
       <fog attach="fog" args={[HAZE, 22, 62]} />
       <Sky />
-      <hemisphereLight args={['#cfe2ff', '#7a5a36', 1.25]} />
+      <hemisphereLight args={['#a9b6e8', '#6a4430', 1.0]} />
+      {/* cool sky fill from the other side */}
+      <directionalLight position={[9, 6, 7]} color="#8ea4ff" intensity={0.45} />
       <directionalLight
-        position={[-9, 9, 6]} color="#ffd9a0" intensity={2.4} castShadow
+        position={[-10, 6, 5]} color="#ffb27a" intensity={2.1} castShadow
         shadow-mapSize={[1024, 1024]} shadow-bias={-0.0006} shadow-normalBias={0.03}
         shadow-camera-left={-13} shadow-camera-right={13} shadow-camera-top={13} shadow-camera-bottom={-13}
       />
@@ -103,11 +126,11 @@ export default function Yard({ radius }) {
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[yard * 2.25, yard * 2.25]} />
-        <meshStandardMaterial map={earth()} alphaMap={mask} transparent roughness={1} />
+        <meshStandardMaterial map={earth()} bumpMap={earth()} bumpScale={2.5} alphaMap={mask} transparent roughness={1} />
       </mesh>
       {/* the pati they sit around */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} receiveShadow>
-        <circleGeometry args={[1.35, 40]} /><meshStandardMaterial map={woven()} roughness={0.9} />
+        <circleGeometry args={[1.35, 48]} /><meshStandardMaterial map={woven()} bumpMap={woven()} bumpScale={1.2} roughness={0.9} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.016, 0]} receiveShadow>
         <ringGeometry args={[1.27, 1.36, 40]} /><meshStandardMaterial color="#8d3b2a" roughness={1} />
