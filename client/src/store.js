@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { io } from 'socket.io-client';
 import { ERRORS } from './text.js';
+import { buildShow } from './show.js';
 import { PUBLIC_PLAYERS } from '../../shared/rules.js';
 
 const KEY = 'chor-police-seat';
@@ -11,7 +12,7 @@ const seat = {
   },
 };
 
-export const useGame = create(() => ({ room: null, deadline: null, queue: null, connected: false, error: null }));
+export const useGame = create(() => ({ room: null, deadline: null, queue: null, show: null, showAt: 0, connected: false, error: null }));
 
 export const socket = io();
 
@@ -46,7 +47,7 @@ export function cancelMatch() {
 export function leave() {
   socket.emit('room:leave');
   seat.write(null);
-  useGame.setState({ room: null, deadline: null, error: null });
+  useGame.setState({ room: null, deadline: null, show: null, showAt: 0, error: null });
 }
 
 socket.on('connect', async () => {
@@ -74,8 +75,19 @@ socket.on('match:failed', () => {
   showError('BUSY');
 });
 socket.on('room:state', (room) => {
-  useGame.setState({ room, deadline: room.msLeft === null ? null : Date.now() + room.msLeft });
+  const { room: before, show, showAt } = useGame.getState();
+  let scene = { show: null, showAt: 0 };
+  if (room.phase === 'result') {
+    // the scene plays once; after a reload or a reconnect it is already over
+    scene = before?.phase === 'result' && show
+      ? { show, showAt }
+      : { show: buildShow(room.result), showAt: before && before.phase !== 'result' ? performance.now() : -1e9 };
+  }
+  useGame.setState({ room, ...scene, deadline: room.msLeft === null ? null : Date.now() + room.msLeft });
 });
+
+export const showTime = () => (performance.now() - useGame.getState().showAt) / 1000;
+export const skipShow = () => useGame.setState({ showAt: -1e9 });
 socket.on('room:kicked', () => {
   seat.write(null);
   useGame.setState({ room: null, error: 'অন্য ট্যাবে এই খেলা খোলা হয়েছে' });

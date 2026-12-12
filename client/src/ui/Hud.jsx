@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { MIN_PLAYERS, MAX_PLAYERS, POINTS, POLICE_SECONDS } from '../../../shared/rules.js';
-import { send, leave, findMatch, useGame } from '../store.js';
+import { send, leave, findMatch, showTime, skipShow, useGame } from '../store.js';
 import { ROLE, num } from '../text.js';
 import Tools from './Tools.jsx';
 
@@ -180,15 +180,24 @@ function Result({ room, isHost }) {
   const { result, players } = room;
   const [board, setBoard] = useState(false);
   const timer = useRef();
+  const show = useGame((s) => s.show);
+  // the comedy scene plays first; the score board comes when it is over
   useEffect(() => {
-    timer.current = setTimeout(() => setBoard(true), 6500);
+    const wait = show ? Math.max(0, (show.end - showTime()) * 1000) + 800 : 0;
+    timer.current = setTimeout(() => setBoard(true), wait);
     return () => clearTimeout(timer.current);
-  }, []);
+  }, [show]);
   const waiting = players.some((p) => !p.connected);
+  const [playing, setPlaying] = useState(() => !!show && showTime() < show.end);
+  useEffect(() => {
+    const id = setInterval(() => setPlaying(!!show && showTime() < show.end), 300);
+    return () => clearInterval(id);
+  }, [show]);
   const verdict = result.correct ? 'চোর ধরা পড়েছে!' : result.timedOut ? 'সময় শেষ, চোর পালিয়েছে!' : 'ভুল! চোর পালিয়েছে!';
   return (
     <>
-      <div className={`verdict ${result.correct ? 'good' : 'bad'}`}>{verdict}</div>
+      {!playing && <div className={`verdict ${result.correct ? 'good' : 'bad'}`}>{verdict}</div>}
+      {playing && <button className="btn skip" onClick={() => { skipShow(); setBoard(true); }}>এড়িয়ে যান ⏭</button>}
       {board && (
         <div className="modal clear">
           <div className="board">
@@ -197,7 +206,7 @@ function Result({ room, isHost }) {
           </div>
         </div>
       )}
-      <div className="row">
+      {!playing && <div className="row">
         <button className="btn blue" onClick={() => { clearTimeout(timer.current); setBoard(!board); }}>{board ? 'উঠান দেখুন' : 'স্কোর'}</button>
         {room.isPublic && <NextRound last={room.round >= room.maxRounds} />}
         {isHost && (
@@ -206,7 +215,7 @@ function Result({ room, isHost }) {
             <button className="btn red" onClick={() => send('game:end')}>খেলা শেষ</button>
           </>
         )}
-      </div>
+      </div>}
       {!isHost && !room.isPublic && <p className="hint">হোস্ট পরের রাউন্ড শুরু করবে</p>}
       {players.length < MIN_PLAYERS && <p className="hint">পরের রাউন্ডের জন্য আরও {num(MIN_PLAYERS - players.length)} জন লাগবে</p>}
     </>

@@ -1,17 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, useGLTF } from '@react-three/drei';
-import { AnimationMixer, MathUtils, Quaternion, Vector2, Vector3 } from 'three';
+import { AnimationMixer, LoopOnce, MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { ROLE, num } from '../text.js';
-import { escapePath, polar } from './layout.js';
+import { polar } from './layout.js';
 import { bamboo } from './textures.js';
 
 const URL = '/models/worker.glb';
 useGLTF.preload(URL);
 
 const SCALE = 0.38;
-const RUN_SPEED = 3.4;
 const SHIRTS = ['#b8433f', '#2f6ea8', '#3f8a57', '#d09328', '#7a4f9e', '#238d89', '#c15a7c', '#5663a8', '#c96b2c', '#6d8a2f'];
 const LOWERS = ['#3d4a6b', '#5a4334', '#2f3f3a', '#4a3f55', '#6b5a3a', '#34495e', '#55402f', '#3a3a44', '#4b5320', '#5c3a3a'];
 const SKINS = ['#b7774e', '#a4663f', '#c98d63', '#93583a'];
@@ -20,6 +19,9 @@ const UNIFORM = {
   daroga: { Shirt: '#5c5330', Pants: '#3f3820', Socks: '#141209' },
   chur: { Shirt: '#2b2b30', Pants: '#1d1d22' },
 };
+
+// Where each character is right now; the camera and the effects read this.
+export const spots = new Map();
 
 const Mat = ({ c, ...rest }) => <meshStandardMaterial color={c} roughness={0.8} {...rest} />;
 
@@ -87,7 +89,7 @@ function aim(bone, child, target, weight) {
   bone.quaternion.slerp(parentQ.multiply(turnQ), weight);
 }
 
-export default function Character({ player, seat, angle, radius, pose, suspect, onPick, isMe, noStool }) {
+export default function Character({ player, seat, angle, radius, pose, suspect, onPick, isMe, noStool, drive, hideName }) {
   const gltf = useGLTF(URL);
   const rig = useMemo(() => {
     const model = clone(gltf.scene);
@@ -108,11 +110,12 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
     const bones = {
       head: bone('Head'), upperL: bone('UpperArmL'), lowerL: bone('LowerArmL'), handL: bone('PalmL'),
       upperR: bone('UpperArmR'), lowerR: bone('LowerArmR'), handR: bone('PalmR'),
+      legR: bone('UpperLegR'), shinR: bone('LowerLegR'), footR: bone('FootR'),
     };
     const restHead = bones.head.getWorldQuaternion(new Quaternion()).invert();
     const mixer = new AnimationMixer(model);
     const actions = Object.fromEntries(
-      ['Idle', 'Sitting', 'Run', 'Clapping'].map((n) => [n, mixer.clipAction(gltf.animations.find((c) => c.name.endsWith(`_${n}`)))]),
+      ['Idle', 'Sitting', 'Run', 'Clapping', 'Punch', 'Jump', 'Death'].map((n) => [n, mixer.clipAction(gltf.animations.find((c) => c.name.endsWith(`_${n}`)))]),
     );
     return { model, materials, bones, restHead, mixer, actions };
   }, [gltf]);
@@ -126,26 +129,29 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
   }, [rig, seat, player.role]);
 
   const root = useRef();
+  const body = useRef();
   const hat = useRef();
   const label = useRef();
   const extras = useRef({ stick: null, cuffs: null });
-  const state = useRef({ clip: null, aim: 0, leg: 0, path: null });
+  const state = useRef({ clip: null, aim: 0, cuff: 0, driven: false });
   const [labelReady, setLabelReady] = useState(false);
-  const [gone, setGone] = useState(false);
   // Html labels mounted in the same frame as the canvas can be dropped, so wait one frame.
   useEffect(() => {
     const id = requestAnimationFrame(() => setLabelReady(true));
     return () => cancelAnimationFrame(id);
   }, []);
   useEffect(() => () => rig.mixer.stopAllAction(), [rig]);
+  useEffect(() => () => { spots.delete(player.id); }, [player.id]);
 
-  const { standing, pointAt, cuffed, fleeing, clapping } = pose;
+  const { standing, cuffed, clapping } = pose;
 
   const play = (name) => {
     const s = state.current;
     if (s.clip === name) return;
     const next = rig.actions[name];
-    next.reset().play();
+    next.reset();
+    if (name === 'Death') { next.setLoop(LoopOnce, 1); next.clampWhenFinished = true; }
+    next.play();
     if (s.clip) rig.actions[s.clip].crossFadeTo(next, name === 'Run' ? 0.2 : 0.45);
     else next.time = (seat * 1.3) % next.getClip().duration;
     s.clip = name;
@@ -157,74 +163,94 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
     const s = state.current;
     const dt = Math.min(delta, 0.1);
     const k = 1 - Math.exp(-dt * 7);
+    const act = drive?.() ?? null;
+    const [x, , z] = polar(angle, radius);
 
-    let face = angle + Math.PI;
-    if (fleeing) {
-      // run along the path, always facing the way the feet are going
-      if (!s.path) { s.path = escapePath(angle, radius); s.leg = 1; }
-      const goal = s.path[s.leg];
-      if (goal) {
-        dir.set(goal[0] - g.position.x, 0, goal[2] - g.position.z);
-        const left = dir.length();
-        const step = RUN_SPEED * dt;
-        face = Math.atan2(dir.x, dir.z);
-        if (left <= step) { g.position.set(goal[0], 0, goal[2]); s.leg++; }
-        else g.position.addScaledVector(dir.divideScalar(left), step);
-        play('Run');
-      } else if (!gone) setGone(true);
+    if (act) {
+      s.driven = true;
+      g.position.set(act.x, act.y, act.z);
+      g.visible = act.visible;
+      const turn = Math.atan2(Math.sin(act.face - g.rotation.y), Math.cos(act.face - g.rotation.y));
+      g.rotation.y += turn * (1 - Math.exp(-dt * 14));
+      body.current.rotation.set(0, act.spin, act.tilt);
+      play(act.clip);
+      // everyone punches slightly out of step
+      if (act.clip === 'Punch' && s.beat !== act.beat) { s.beat = act.beat; rig.actions.Punch.time += act.beat; }
     } else {
-      const [x, , z] = polar(angle, radius);
-      if (s.path) { s.path = null; g.position.set(x, 0, z); g.rotation.y = face; setGone(false); }
+      if (s.driven) {
+        // back to the seat after the scene
+        s.driven = false;
+        g.visible = true;
+        g.position.set(x, 0, z);
+        g.rotation.y = angle + Math.PI;
+        body.current.rotation.set(0, 0, 0);
+      }
       g.position.x = MathUtils.lerp(g.position.x, x, k);
       g.position.z = MathUtils.lerp(g.position.z, z, k);
+      const turn = Math.atan2(Math.sin(angle + Math.PI - g.rotation.y), Math.cos(angle + Math.PI - g.rotation.y));
+      g.rotation.y += turn * (1 - Math.exp(-dt * 6));
       play(clapping ? 'Clapping' : standing ? 'Idle' : 'Sitting');
     }
-    if (pointAt !== null) {
-      const [tx, , tz] = polar(pointAt, radius);
-      face = Math.atan2(tx - g.position.x, tz - g.position.z);
-    }
-    const turn = Math.atan2(Math.sin(face - g.rotation.y), Math.cos(face - g.rotation.y));
-    g.rotation.y += turn * (1 - Math.exp(-dt * (fleeing ? 14 : 6)));
 
     rig.mixer.update(dt);
 
-    // police points at the accused; a caught thief holds his wrists together
-    const wanted = pointAt !== null || cuffed ? 1 : 0;
-    s.aim = MathUtils.lerp(s.aim, wanted, k);
-    if (s.aim > 0.01) {
+    // extra arm and leg poses are laid over the animation
+    const arms = act?.arms ?? (cuffed && (!act || act.down) ? 'cuffs' : null);
+    if (arms) s.arms = arms;
+    s.aim = MathUtils.lerp(s.aim, arms ? 1 : 0, k);
+    const kick = act?.kick ?? 0;
+    if (s.aim > 0.01 || kick > 0.01) {
       g.updateWorldMatrix(true, true);
-      g.getWorldQuaternion(rootQ);
-      const { upperL, lowerL, handL, upperR, lowerR, handR } = rig.bones;
-      if (cuffed) {
+      body.current.getWorldQuaternion(rootQ);
+      const { upperL, lowerL, handL, upperR, lowerR, handR, legR, shinR, footR } = rig.bones;
+      const towards = (bone, child, px, py, pz, w) => aim(bone, child, dir.set(px, py, pz).normalize().applyQuaternion(rootQ), w);
+      if (s.aim > 0.01 && s.arms === 'point') {
+        towards(upperR, lowerR, 0, -0.04, 1, s.aim);
+        towards(lowerR, handR, 0, -0.04, 1, s.aim);
+      } else if (s.aim > 0.01) {
+        const flap = Math.sin(performance.now() / 90) * 0.35;
         for (const [upper, lower, hand, side] of [[upperL, lowerL, handL, 1], [upperR, lowerR, handR, -1]]) {
-          aim(upper, lower, a.set(-side * 0.1, -0.9, 0.42).normalize().applyQuaternion(rootQ).clone(), s.aim);
-          aim(lower, hand, a.set(-side * 0.55, -0.15, 0.82).normalize().applyQuaternion(rootQ).clone(), s.aim);
+          if (s.arms === 'cuffs') {
+            towards(upper, lower, -side * 0.1, -0.9, 0.42, s.aim);
+            towards(lower, hand, -side * 0.55, -0.15, 0.82, s.aim);
+          } else if (s.arms === 'cover') {
+            towards(upper, lower, side * 0.45, 0.55, 0.7, s.aim);
+            towards(lower, hand, -side * 0.75, 0.65, -0.1, s.aim);
+          } else if (s.arms === 'wave') {
+            towards(upper, lower, side * 0.8, 0.6, 0.1, s.aim);
+            towards(lower, hand, side * (0.2 + flap), 1, 0.1, s.aim);
+          }
         }
-      } else {
-        const forward = new Vector3(0, -0.04, 1).normalize().applyQuaternion(rootQ);
-        aim(upperR, lowerR, forward, s.aim);
-        aim(lowerR, handR, forward, s.aim);
+      }
+      if (kick > 0.01) {
+        towards(legR, shinR, 0, -1 + kick * 0.95, kick, kick);
+        towards(shinR, footR, 0, -1 + kick * 0.9, kick, kick);
       }
     }
 
+    const spot = spots.get(player.id) ?? { at: new Vector3(), head: new Vector3() };
+    spots.set(player.id, spot);
+    spot.at.copy(g.position);
+
     // keep the cap, mask or gamcha on the head bone
     g.updateWorldMatrix(true, true);
-    g.getWorldQuaternion(rootQ).invert();
+    body.current.getWorldQuaternion(rootQ).invert();
     const head = rig.bones.head;
     head.getWorldPosition(a);
-    g.worldToLocal(a);
+    spot.head.copy(a);
+    body.current.worldToLocal(a);
     hat.current.position.copy(a);
     // how far the head has turned from its rest pose, expressed in the character's own frame
     head.getWorldQuaternion(boneQ).multiply(rig.restHead);
     hat.current.quaternion.copy(rootQ.multiply(boneQ));
 
-    if (label.current) label.current.position.set(a.x, a.y + 0.45, a.z);
+    if (label.current) label.current.position.copy(g.worldToLocal(b.copy(spot.head))).y += 0.45;
     const { stick, cuffs } = extras.current;
-    if (stick) { rig.bones.handL.getWorldPosition(b); stick.position.copy(g.worldToLocal(b)); }
+    if (stick) { rig.bones.handL.getWorldPosition(b); stick.position.copy(body.current.worldToLocal(b)); }
     if (cuffs) {
       [rig.bones.handL, rig.bones.handR].forEach((hand, i) => {
         hand.getWorldPosition(b);
-        cuffs.children[i]?.position.copy(g.worldToLocal(b));
+        cuffs.children[i]?.position.copy(body.current.worldToLocal(b));
       });
     }
   });
@@ -251,7 +277,8 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
         )}
       </group>
 
-      <group ref={root} position={polar(angle, radius)} rotation={[0, angle + Math.PI, 0]} visible={!gone}>
+      <group ref={root} position={polar(angle, radius)} rotation={[0, angle + Math.PI, 0]}>
+        <group ref={body}>
         <primitive object={rig.model} scale={SCALE} />
         <group ref={hat}><Headwear role={player.role} /></group>
         {player.role === 'daroga' && (
@@ -262,8 +289,9 @@ export default function Character({ player, seat, angle, radius, pose, suspect, 
             {[0, 1].map((i) => <mesh key={i}><torusGeometry args={[0.062, 0.017, 8, 18]} /><Mat c="#d7dde6" metalness={0.9} roughness={0.25} /></mesh>)}
           </group>
         )}
+        </group>
         <group ref={label}>
-          {labelReady && !gone && player.name && (!isMe || player.role || suspect) && (
+          {labelReady && !hideName && player.name && (!isMe || player.role || suspect) && (
             <Html center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
               <div className={`tag ${isMe ? 'me' : ''} ${suspect ? 'suspect' : ''}`}>
                 <b>{player.name}{!player.connected && ' 📶'}</b>

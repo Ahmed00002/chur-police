@@ -6,7 +6,7 @@ import { dealRoles, pointsFor } from './game.js';
 export const TIMINGS = {
   pickMs: 15000, revealMs: 10000, graceMs: 60000, secondMs: 1000,
   // public matches
-  fillMs: 15000, resultMs: 14000, publicGraceMs: 20000, botMinMs: 1500, botMaxMs: 6000,
+  fillMs: 15000, resultMs: 30000, publicGraceMs: 20000, botMinMs: 1500, botMaxMs: 6000,
 };
 
 const fail = (error) => ({ ok: false, error });

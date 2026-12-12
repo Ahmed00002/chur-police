@@ -28,12 +28,20 @@ Private room: 5ta browser tab kholun. Prothom tab-e room banan, baki 4ta-te invi
 
 Ek-ta Node service-i jothesto (server nijei build kora client dey).
 
-    Build command:  npm install && npm run build
+    Build command:  npm install --include=dev && npm run build
     Start command:  npm start        # PORT env variable pore
 
 Socket connection khola rakhte hoy, tai always-on Node host lagbe (serverless na).
+Tai Vercel ba Netlify-te cholbe na. Render-e "Web Service" hisebe din ("Static Site" na).
 Deploy na kora porjonto onno jaygar manush apnar sathe match pabe na. Ekta-i server chalaben:
 queue ar room memory-te thake, tai ekadhik instance dile player-ra alada hoye jabe.
+
+## Maar-er scene
+
+Police chor dhorle: sobai khushi, chor "আরে বাপরে", tarpor sobai mile dhulai. Vul dhorle: chor
+"আমি অন্য লেভেলের চোর" bole dour, police "আরে বাপরে", tarpor police-ke dhulai. Shob timing
+client/src/show.js e (MARKS, sounds, speech). Sound file client/public/sounds/ e; notun clip dile
+client/src/sound.js er CLIPS list-e naam jog korun. Scene "এড়িয়ে যান" diye skip kora jay.
 
 ## Kothay ki bodlaben
 

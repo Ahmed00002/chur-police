@@ -1,14 +1,72 @@
-// Every sound is synthesised, so there are no audio files to download.
+// Small effects are synthesised; the comedy clips are mp3 files in public/sounds.
 let ctx = null;
 let muted = false;
 let crickets = null;
+let master = null;
+
+const CLIPS = ['abe-sale', 'alag-level', 'are-baap-re', 'chalo', 'escape', 'laugh', 'maaf', 'punch-heavy', 'punch', 'scream', 'shocked', 'slap', 'stand-up', 'suspense', 'wrong', 'yay'];
+const buffers = new Map();
+const playing = new Set();
+let generation = 0;
+
+function load(name) {
+  if (!buffers.has(name)) {
+    buffers.set(name, fetch(`/sounds/${name}.mp3`).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).catch(() => {
+      buffers.delete(name);
+      return null;
+    }));
+  }
+  return buffers.get(name);
+}
+
+// Schedule clips `{ t, clip, from, len, gain }`, with t in seconds from now.
+export function playClips(list) {
+  if (!master) return;
+  const start = ctx.currentTime;
+  const mine = generation;
+  for (const { t = 0, clip, from = 0, len, gain = 1 } of list) {
+    load(clip).then((buffer) => {
+      if (!buffer || mine !== generation) return;
+      const at = start + t;
+      const late = Math.max(0, ctx.currentTime - at);
+      const length = Math.min(len ?? Infinity, buffer.duration - from);
+      if (late >= length) return;
+      const src = ctx.createBufferSource();
+      const volume = ctx.createGain();
+      volume.gain.setValueAtTime(gain, at + late);
+      volume.gain.setValueAtTime(gain, Math.max(at + late, at + length - 0.12));
+      volume.gain.linearRampToValueAtTime(0.001, at + length);
+      src.buffer = buffer;
+      src.connect(volume).connect(master);
+      src.start(at + late, from + late, length - late);
+      playing.add(src);
+      src.onended = () => playing.delete(src);
+    });
+  }
+}
+export const playClip = (clip, options) => playClips([{ clip, ...options }]);
+
+export function stopClips() {
+  generation++;
+  for (const src of playing) src.stop();
+  playing.clear();
+}
 
 export function unlockAudio() {
   ctx ??= new (window.AudioContext || window.webkitAudioContext)();
   if (ctx.state === 'suspended') ctx.resume();
   crickets ??= setInterval(chirp, 2600);
+  if (!master) {
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 1;
+    master.connect(ctx.destination);
+    for (const name of CLIPS) load(name);
+  }
 }
-export function setMuted(v) { muted = v; }
+export function setMuted(v) {
+  muted = v;
+  if (master) master.gain.value = v ? 0 : 1;
+}
 export const isMuted = () => muted;
 
 function tone(freq, at, dur, vol, type = 'sine', endFreq = freq) {

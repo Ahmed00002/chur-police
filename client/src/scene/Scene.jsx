@@ -1,20 +1,22 @@
 import { Suspense, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Vector3 } from 'three';
-import { send } from '../store.js';
+import { send, showTime, useGame } from '../store.js';
+import { actorAt, castShow, shotAt } from '../show.js';
 import Yard from './Yard.jsx';
-import Character from './Character.jsx';
+import Character, { spots } from './Character.jsx';
+import Effects from './Effects.jsx';
+import LobbyStage, { HERO_Z, heroDrive } from './LobbyStage.jsx';
 import Chits from './Chits.jsx';
 import { ringRadius, seatAngle, polar } from './layout.js';
 
 // The main screen shows one character standing in the yard, facing the camera.
 const MENU = { phase: 'menu', round: 0, chits: [], you: null, players: [] };
 const HERO = { id: 'hero', name: '', total: 0, connected: true, role: 'citizen' };
-const HERO_Z = 1.35; // in front of the lantern
-const HERO_POSE = { standing: true, pointAt: null, cuffed: false, fleeing: false, clapping: false };
+const HERO_POSE = { standing: true, cuffed: false, clapping: false };
 
 // `insets` is the part of the screen covered by HUD panels, so the circle is framed in what is left.
-function CameraRig({ radius, focus, menu, insets }) {
+function CameraRig({ radius, focus, menu, insets, scene }) {
   const look = useRef(new Vector3(0, 0.7, 0));
   const goal = useRef(new Vector3());
   const shift = useRef([0, 0]);
@@ -46,10 +48,37 @@ function CameraRig({ radius, focus, menu, insets }) {
     if (!tall) dist *= Math.max(1, Math.min(1.5, (size.height / Math.max(height, 1)) * 0.85));
     const dir = tall ? [0, 0.68, 0.73] : [0, 0.45, 0.89];
     const [fx, , fz] = focus;
-    camera.position.lerp(
-      goal.current.set(fx * 0.3, dir[1] * dist + 0.4, dist * dir[2] + fz * 0.15), k);
-    look.current.lerp(goal.current.set(fx * 0.5, 0.75, fz * 0.35), k);
+    const t = scene ? showTime() : 0;
+    const shot = scene ? shotAt(scene.show, t, scene.cast) : { type: 'wide' };
+    const spot = shot.id ? spots.get(shot.id) : null;
+    let shake = 0;
+    if (!spot) {
+      camera.position.lerp(
+        goal.current.set(fx * 0.3, dir[1] * dist + 0.4, dist * dir[2] + fz * 0.15), k);
+      look.current.lerp(goal.current.set(fx * 0.5, 0.75, fz * 0.35), k);
+    } else {
+      // stand on the side of the yard's middle, looking out at whoever matters
+      const { x, z } = spot.at;
+      const len = Math.hypot(x, z) || 1;
+      const [away, up, height] = {
+        face: [tall ? 2.9 : 2.5, 1.6, 0.95],
+        follow: [tall ? 5.2 : 4.4, 2.8, 0.8],
+        brawl: [tall ? 4.4 : 3.5, 3.1, 0.65],
+      }[shot.type];
+      const swing = shot.type === 'brawl' ? Math.sin(t * 0.8) * 0.35 : 0;
+      const cx = -x / len, cz = -z / len;
+      camera.position.lerp(goal.current.set(
+        x + (cx * Math.cos(swing) - cz * Math.sin(swing)) * away, up,
+        z + (cz * Math.cos(swing) + cx * Math.sin(swing)) * away), 1 - Math.exp(-delta * 4));
+      look.current.lerp(goal.current.set(x, height, z), 1 - Math.exp(-delta * 6));
+      if (shot.type === 'brawl') {
+        const hit = scene.show.hits.findLast((h) => h.t <= t);
+        if (hit) shake = Math.max(0, 1 - (t - hit.t) / 0.22) * (hit.big ? 0.16 : 0.06);
+      }
+    }
     camera.lookAt(look.current);
+    camera.rotateZ((Math.random() - 0.5) * shake * 0.4);
+    camera.position.y += (Math.random() - 0.5) * shake * 0.3;
     camera.setViewOffset(size.width, size.height, s[0], s[1], size.width, size.height);
   });
   return null;
@@ -68,23 +97,29 @@ export default function Scene({ room, insets }) {
     const i = players.findIndex((p) => p.role === revealStep);
     if (i >= 0) focus = polar(angleOf(i), radius);
   }
-  const targetIndex = result ? players.findIndex((p) => p.id === result.targetId) : -1;
+  const show = useGame((s) => s.show);
+  const cast = result && show ? castShow(players, result) : null;
+  const scene = cast && { show, cast };
+  const seatOf = (id) => angleOf(players.findIndex((p) => p.id === id));
   const iAmPolice = you?.role === 'police';
 
   return (
     <Canvas shadows="percentage" dpr={[1, 1.75]} camera={{ position: [0, 5, 10], fov: 44, far: 150 }}>
       <Suspense fallback={null}>
         <Yard radius={radius} />
-        {menu && <Character player={HERO} seat={0} angle={Math.PI} radius={-HERO_Z} pose={HERO_POSE} noStool />}
+        {menu && (
+          <>
+            <Character player={HERO} seat={0} angle={Math.PI} radius={-HERO_Z} pose={HERO_POSE} drive={heroDrive} noStool />
+            <LobbyStage />
+          </>
+        )}
         {players.map((p, i) => {
           const suspect = phase === 'guess' && !p.role;
           const done = phase === 'result';
           const pose = {
             standing: !!p.role,
-            pointAt: done && p.role === 'police' && targetIndex >= 0 ? angleOf(targetIndex) : null,
             cuffed: done && p.role === 'chur' && result.correct,
-            fleeing: done && p.role === 'chur' && !result.correct,
-            clapping: done && result.correct && (p.role === 'citizen' || p.role === 'daroga'),
+            clapping: false,
           };
           return (
             <Character
@@ -96,6 +131,8 @@ export default function Scene({ room, insets }) {
               pose={pose}
               suspect={suspect}
               isMe={p.id === you?.id}
+              hideName={done}
+              drive={scene ? () => actorAt(scene.show, showTime(), { id: p.id, cast: scene.cast, angle: angleOf(i), radius, seatOf }) : undefined}
               onPick={suspect && iAmPolice ? () => send('police:guess', { targetId: p.id }) : null}
             />
           );
@@ -109,7 +146,8 @@ export default function Scene({ room, insets }) {
           />
         )}
       </Suspense>
-      <CameraRig radius={radius} focus={focus} menu={menu} insets={insets} />
+      {scene && <Effects scene={scene} />}
+      <CameraRig radius={radius} focus={focus} menu={menu} insets={insets} scene={scene} />
     </Canvas>
   );
 }
